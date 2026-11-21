@@ -56,8 +56,8 @@ dojiRaysWeekly = color.new(#EFBF04, 0)
 
 // Primary Keltner timeframes
 // options = ["5", "15", "30", "60", "240", "D", "2D", "W", "M", "12M"],
-selectedperiod1  = input.timeframe("2D",  "Timeframe for Keltner Calculations", group='TIMEFRAMES')
-selectedperiod1b = input.timeframe("W", "--> 2nd Timeframe for locating pullbacks", group='TIMEFRAMES')
+selectedperiod1  = input.timeframe("",  "Timeframe for Keltner Calculations", group='TIMEFRAMES')
+selectedperiod1b = input.timeframe("", "--> 2nd Timeframe for locating pullbacks", group='TIMEFRAMES')
 selectedperiod2  = input.timeframe("D",  "Timeframe for Trendline mapping",    group='TIMEFRAMES')
 selectedperiod3  = input.timeframe("2D", "Timeframe for K4 line",              group='TIMEFRAMES')
 selectedperiod4  = input.timeframe("2D", "Timeframe for K5 line",              group='TIMEFRAMES')
@@ -92,7 +92,7 @@ drawSRgreenDedup = input.float(1.9, "---> Deduplication proximity (%)", minval=0
 // drawSRorange = input.bool(true, "Show S/R (green lines)?", group='VISUALS')
 // drawSRorangeDedup = input.float(1.9, "---> Deduplication proximity (%)", minval=0.0, maxval=100.0, step=0.1, group='VISUALS')
 
-drawImbalance1  = input.bool(false, "Show imbalance lines (Weak)?", group='VISUALS')
+drawImbalance1  = input.bool(true, "Show imbalance lines (Weak)?", group='VISUALS')
 drawImbalance2  = input.bool(true,  "Show imbalance lines (Strong)?", group='VISUALS')
 
 drawEMAlines  = input.bool(false, "Show trendlines?", group='EMA Trendlines')
@@ -107,7 +107,7 @@ showEMAtrendK2K22  = input.bool(true,  "K2-K22", group='EMA Trendlines', inline=
 showEMAtrendK2K33  = input.bool(false, "K2-K33", group='EMA Trendlines', inline='row3')
 showEMAtrendK2K44  = input.bool(false, "K2-K44", group='EMA Trendlines', inline='row3')
 showEMAtrendK4K44  = input.bool(true,  "K4-K44", group='EMA Trendlines', inline='row3')
-showEMAtrendK11K22 = input.bool(false, "K11-K22", group='EMA Trendlines', inline='row4')
+showEMAtrendK11K22 = input.bool(true, "K11-K22", group='EMA Trendlines', inline='row4')
 showEMAtrendK11K33 = input.bool(false, "K11-K33", group='EMA Trendlines', inline='row4')
 showEMAtrendK3K33  = input.bool(false, "K3-K33", group='EMA Trendlines', inline='row4')
 showEMAtrendK22K33 = input.bool(false, "K22-K33", group='EMA Trendlines', inline='row4')
@@ -120,7 +120,7 @@ drawCrossRectangles = input.bool(false, "Draw EMA Cross Rectangles?", group='VIS
 crossRectangleOrigin = input.string("Far Wick", "---> Rectangle Origin", options=["Far Wick", "Open/Close", "High/Low", "Near Wick"], group='VISUALS')
 drawCrossRectanglesOverlapping = input.bool(false, "---> Allow rectangles to overlap?", group='VISUALS')
 
-drawOrderedZones = input.bool(true, "Draw K-Band Ordered Rectangles?", group='VISUALS')
+drawOrderedZones = input.bool(false, "Draw K-Band Ordered Rectangles?", group='VISUALS')
 orderedRectangleOrigin = input.string("Open/Close", "---> Rectangle Origin?", options=["Far Wick", "Open/Close", "High/Low", "Near Wick"], group='VISUALS')
 orderedZonesRequirePeek = input.bool(true, "---> Require K-band peek?", group='VISUALS')
 orderedZonePeekUseWick = input.bool(false, "---> Check against wick?", group='VISUALS')
@@ -162,7 +162,7 @@ showBoxK2K4   = input.bool(false, "K2-K4",  group='EMA CROSS RECTANGLES', inline
 showBoxK1K33  = input.bool(false, "K3-K33",  group='EMA CROSS RECTANGLES', inline='row9')
 showBoxK3K11  = input.bool(true,  "K3-K11",  group='EMA CROSS RECTANGLES', inline='row9')
 showBoxK11K33 = input.bool(false, "K11-K33",  group='EMA CROSS RECTANGLES', inline='row9')
-
+showBoxK6K66  = input.bool(false, "K6-K66",  group='EMA CROSS RECTANGLES', inline='row9')
 
 crossZoneProximityTicks = input.float(20.0, "Cross Rectangle Proximity Tolerance (ticks)", minval=0.0, step=0.01, group='EMA CROSS RECTANGLES', tooltip='Minimum distance (in ticks) a new cross rectangle must be from all existing ones. Rectangles closer than this distance will not be drawn.')
 filterDojiCrossBox = input.bool(false, "Filter doji candles from cross boxes?", group='EMA CROSS RECTANGLES')
@@ -191,7 +191,7 @@ emaK1K33crosscolour  = input.color(color.new(#FF69B4, 30), "EMA Cross K1-K33", g
 emaK1K3crosscolour   = input.color(color.new(#FF69B4, 30), "EMA Cross K1-K3", group='EMA Rectangles')
 emaK3K11crosscolour  = input.color(color.new(#C27AFF, 30), "EMA Cross K3-K11", group='EMA Rectangles')
 emaK11K33crosscolour = input.color(color.new(#C27AFF, 30), "EMA Cross K11-K33", group='EMA Rectangles')
-
+emaK6K66crosscolour  = input.color(color.new(#C27AFF, 30), "EMA Cross K6-K66", group='EMA Rectangles')
 
 
 //earningsReportDays = input.bool(false, "Include Earnings report days?", minval=0.0, maxval=100, group='INPUTS')
@@ -410,6 +410,8 @@ crossEMAK22K55   = ta.cross(K22EMA, K55EMA)
 crossEMAK33K44   = ta.cross(K33EMA, K44EMA)
 crossEMAK33K55   = ta.cross(K33EMA, K55EMA)
 crossEMAK44K55   = ta.cross(K44EMA, K55EMA)
+crossEMAK6K66    = ta.cross(K6EMA,  K66EMA)
+
 
 // Backwards-compatible alias used by the existing marker plot below.
 crossEMAK3K2     = crossEMAK2K3
@@ -735,6 +737,7 @@ f_drawCrossBox(crossEMAK2K3 and showBoxK2K3, emaK2K3crosscolour, K2EMA, K3EMA)
 f_drawCrossBox(crossEMAK1K2 and showBoxK1K2, emaK1K2crosscolour, K1EMA, K2EMA)
 
 f_drawCrossBox(crossEMAK5K55 and showBoxK5K55, emaK2K22crosscolour, K5EMA, K55EMA)
+f_drawCrossBox(crossEMAK6K66 and showBoxK6K66, emaK6K66crosscolour, K6EMA, K66EMA)
 
 
 
@@ -921,6 +924,9 @@ plotK22K55cross = showEMACrossMarkers ? (crossEMAK22K55 ? K22EMA : na) : na
 plotK33K44cross = showEMACrossMarkers ? (crossEMAK33K44 ? K33EMA : na) : na
 plotK33K55cross = showEMACrossMarkers ? (crossEMAK33K55 ? K33EMA : na) : na
 plotK44K55cross = showEMACrossMarkers ? (crossEMAK44K55 ? K44EMA : na) : na
+plotK6K66cross = showEMACrossMarkers ? (crossEMAK6K66 ? K66EMA : na) : na
+
+
 
 // Backwards-compatible marker-series alias for the existing K3-K2 naming.
 plotK3K2cross = showEMACrossMarkers ? (crossEMAK3K2 ? K3EMA : na) : na
@@ -1243,8 +1249,8 @@ if (drawEMAlines)
 
     //TODO: Jason:modify function to allow for 4x band inputs (uppers and lowers, two pairs)
     f_pairLines(7, crossEvent6, K2Lower, K2Upper, na, ema1colour)   // K1–K2
-    //f_pairLines(8, crossEvent1, K11Lower, K11Upper, na, ema3colour) // K1–K3
-    //f_pairLines(9, crossEvent2, K11Lower, K11Upper, na, ema3colour) // K2–K3
+    f_pairLines(8, crossEvent1, K11Lower, K11Upper, na, ema3colour) // K1–K3
+    f_pairLines(9, crossEvent2, K11Lower, K11Upper, na, ema3colour) // K2–K3
 
     f_pairLines(1, crossEvent11, K11Lower, K11Upper, na, ema1colour)  // K1–K11
     f_pairLines(2, crossEvent12, K22Lower, K22Upper, na, ema2colour)  // K2–K22
@@ -1253,8 +1259,8 @@ if (drawEMAlines)
     f_pairLines(5, crossEvent15, K55Lower, K55Upper, na, ema5colour)  // K5–K55
     f_pairLines(6, crossEvent16, K66Lower, K66Upper, na, ema3colour)  // K6–K66
 
-    f_pairLines(7, crossEvent4, K11Lower, K22Upper, na, ema3colour)  // K11–K22
-    f_pairLines(8, crossEvent4, K11Upper, K22Lower, na, ema3colour)  // K11–K22
+    f_pairLines(7, crossEvent4, K11Lower, K22Upper, na, ema1colour)  // K11–K22
+    f_pairLines(8, crossEvent4, K11Upper, K22Lower, na, ema1colour)  // K11–K22
 
     f_pairLines(9,  crossEvent5, K22Lower, K33Upper, na, ema3colour)  // K22–K33
     f_pairLines(10, crossEvent5, K22Upper, K33Lower, na, ema3colour)  // K22–K22
@@ -1905,4 +1911,3 @@ if showDojiRaysW and dr_newW
         if not f_drTooClose(dr_mid, dr_w_prices, dojiRayDedup)
             array.push(dr_w_prices, dr_mid)
             f_trackLine(line.new(bar_index, dr_mid, bar_index + 1, dr_mid, xloc=xloc.bar_index, extend=extend.right, color=dojiRaysWeekly, style=line.style_solid, width=1))
-
