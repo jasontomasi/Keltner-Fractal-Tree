@@ -133,9 +133,11 @@ bandCrossRectangleOrigin = input.string("Open/Close", "---> Cross Rectangle Orig
 // Doji Detection
 showDojis       = input.bool(true, "Doji Detection", group='DOJI DETECT')
 dojiColour      = input.color(color.new(#27B4F5, 0), "Doji Colour", group='DOJI DETECT')
-dojiPlotTF      = input.timeframe("", "---> Plot Doji Timeframe",   group='DOJI DETECT')
-dojiPlotOCpct   = input.float(25.00,  "---> Plot Doji OC% threshold",   minval=0.00, maxval=50.0,  step=0.1, group='DOJI DETECT')
-dojiPlotWickMin = input.float(75.0,   "---> Plot Doji Wick% minimum",   minval=50.0,  maxval=99.9, step=0.5, group='DOJI DETECT')
+dojiPlotTF      = input.timeframe("", "---> Doji Timeframe",   group='DOJI DETECT')
+dojiPlotOCpct   = input.float(25.00,  "---> Doji OC% threshold",   minval=0.00, maxval=50.0,  step=0.1, group='DOJI DETECT')
+// Wick% minimum is derived (not a user input): body% + wick% = 100% of the range by definition,
+// so the wick threshold is the exact inverse of the OC% threshold.
+dojiPlotWickMin = 100.0 - dojiPlotOCpct
 
 // Trendline intersection rectangles: uses the 6 split EMA-trendline registries.
 drawTrendlineIntersectionRectangles = input.bool(false, "Draw Trendline Intersection Rectangles?", group='TRENDLINE INTERSECTION RECTANGLES')
@@ -221,7 +223,8 @@ useWicksForAllBandCheck = input.bool(false, "Check wicks when peeking above all 
 
 dojiTF1         = input.timeframe("D", "Doji Detection Timeframe", group='DOJI S/R ZONES')
 dojiTF1_OCpct   = input.float(20.00,   "---> OC% threshold (body/open)",      minval=0.00, maxval=50.0,  step=0.1, group='DOJI S/R ZONES')
-dojiTF1_WickMin = input.float(80.0,    "---> Wick% minimum (wick/total range)", minval=50.0,  maxval=99.9, step=0.5, group='DOJI S/R ZONES')
+// Derived (not a user input): wick% = 100% - body% of the range, i.e. the exact inverse of the OC% threshold.
+dojiTF1_WickMin = 100.0 - dojiTF1_OCpct
 
 showDoji1       = input.bool(false, "Doji Set #1", group='DOJI S/R ZONES')
 showDoji2       = input.bool(false, "Doji Set #2", group='DOJI S/R ZONES')
@@ -1956,7 +1959,7 @@ if foundDoji6 and newP1
 // DOJI RAY DETECTION  (D = white, W = gold)
 // Formula:
 //   OC%   = |close - open| / open × 100   < threshold
-//   Wick% = (high - low - |close-open|) / (high - low) × 100  > wickThresh
+//   Wick% = (high - low - |close-open|) / (high - low) × 100  > wickThresh  (wickThresh = 100 - OC%, derived)
 //   Dedup: skip if within dedupPct% of an already-drawn ray of same type
 // NOTE: if total line count exceeds TV limit (500), increase max_lines_count
 //       in the indicator() declaration at the top of the script.
@@ -1966,7 +1969,10 @@ showDojiRaysD  = input.bool(false,  "Show DAILY Doji S/R?", group='DOJI RAYS')
 showDojiRaysW  = input.bool(false,  "Show WEEKLY Doji S/R?", group='DOJI RAYS')
 dojiRayOCpctD  = input.float(0.04, "OC% threshold — Daily",             minval=0.001, maxval=5.0,  step=0.001, group='DOJI RAYS')
 dojiRayOCpctW  = input.float(0.6,  "OC% threshold — Weekly",            minval=0.001, maxval=5.0,  step=0.01,  group='DOJI RAYS')
-dojiRayWickMin = input.float(94.0, "Wick% minimum",                     minval=50.0,  maxval=99.9, step=0.5,   group='DOJI RAYS')
+// Wick% minimums are derived (not user inputs): body% + wick% = 100% of the range by definition,
+// so each wick threshold is the exact inverse of its timeframe's OC% threshold.
+dojiRayWickMinD = 100.0 - dojiRayOCpctD
+dojiRayWickMinW = 100.0 - dojiRayOCpctW
 dojiRayDedup   = input.float(1.4,  "Deduplication proximity (%)",       minval=0.0,   maxval=100.0, step=0.5,  group='DOJI RAYS')
 
 // HTF OHLC — Daily
@@ -1995,7 +2001,7 @@ var float[] dr_w_prices = array.new_float()
 
 // Daily doji rays — DAILY
 if showDojiRaysD and dr_newD
-    if f_drIsDoji(dr_d_O, dr_d_H, dr_d_L, dr_d_C, dojiRayOCpctD, dojiRayWickMin)
+    if f_drIsDoji(dr_d_O, dr_d_H, dr_d_L, dr_d_C, dojiRayOCpctD, dojiRayWickMinD)
         dr_mid = (dr_d_O + dr_d_C) / 2.0
         if not f_drTooClose(dr_mid, dr_d_prices, dojiRayDedup)
             array.push(dr_d_prices, dr_mid)
@@ -2003,7 +2009,7 @@ if showDojiRaysD and dr_newD
 
 // Weekly doji rays — WEEKLY
 if showDojiRaysW and dr_newW
-    if f_drIsDoji(dr_w_O, dr_w_H, dr_w_L, dr_w_C, dojiRayOCpctW, dojiRayWickMin)
+    if f_drIsDoji(dr_w_O, dr_w_H, dr_w_L, dr_w_C, dojiRayOCpctW, dojiRayWickMinW)
         dr_mid = (dr_w_O + dr_w_C) / 2.0
         if not f_drTooClose(dr_mid, dr_w_prices, dojiRayDedup)
             array.push(dr_w_prices, dr_mid)
