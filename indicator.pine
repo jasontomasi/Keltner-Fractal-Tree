@@ -120,10 +120,22 @@ drawCrossRectangles = input.bool(false, "Draw EMA Cross Rectangles?", group='VIS
 crossRectangleOrigin = input.string("Far Wick", "---> Rectangle Origin", options=["Far Wick", "Open/Close", "High/Low", "Near Wick"], group='VISUALS')
 drawCrossRectanglesOverlapping = input.bool(false, "---> Allow rectangles to overlap?", group='VISUALS')
 
+// Band order
 drawOrderedZones = input.bool(false, "Draw K-Band Ordered Rectangles?", group='VISUALS')
 orderedRectangleOrigin = input.string("Open/Close", "---> Rectangle Origin?", options=["Far Wick", "Open/Close", "High/Low", "Near Wick"], group='VISUALS')
 orderedZonesRequirePeek = input.bool(true, "---> Require K-band peek?", group='VISUALS')
 orderedZonePeekUseWick = input.bool(false, "---> Check against wick?", group='VISUALS')
+
+// Band crossovers
+drawBandCrossZones = input.bool(false, "Draw K-Band Crossover Rectangles?", group='VISUALS')
+bandCrossRectangleOrigin = input.string("Open/Close", "---> Cross Rectangle Origin?", options=["Far Wick", "Open/Close", "High/Low", "Near Wick"], group='VISUALS')
+
+// Doji Detection
+showDojis       = input.bool(true, "Doji Detection", group='DOJI DETECT')
+dojiColour      = input.color(color.new(#27B4F5, 0), "Doji Colour", group='DOJI DETECT')
+dojiPlotTF      = input.timeframe("", "---> Plot Doji Timeframe",   group='DOJI DETECT')
+dojiPlotOCpct   = input.float(25.00,  "---> Plot Doji OC% threshold",   minval=0.00, maxval=50.0,  step=0.1, group='DOJI DETECT')
+dojiPlotWickMin = input.float(75.0,   "---> Plot Doji Wick% minimum",   minval=50.0,  maxval=99.9, step=0.5, group='DOJI DETECT')
 
 // Trendline intersection rectangles: uses the 6 split EMA-trendline registries.
 drawTrendlineIntersectionRectangles = input.bool(false, "Draw Trendline Intersection Rectangles?", group='TRENDLINE INTERSECTION RECTANGLES')
@@ -174,7 +186,7 @@ drawShifties  = input.bool(true,  "Show Shifties?", group='VISUALS')
 shiftiesTF    = input.string("Both", "Shifties Timeframes", options=["Timeframe 1", "Timeframe 2", "Both"], group='VISUALS', tooltip="Which timeframe's Shifties labels/bar-coloring to display. Timeframe 1 = Keltner Calculations TF, Timeframe 2 = pullback TF. Alerts are unaffected.")
 showShiftTF1  = shiftiesTF != "Timeframe 2"
 showShiftTF2  = shiftiesTF != "Timeframe 1"
-drawShiftiesColor = input.color(color.new(#F52727, 0), "Shifties Color", group='VISUALS')
+drawShiftiesColor = input.color(color.new(#FF5252, 0), "Shifties Color", group='VISUALS')
 drawPullbacks = input.bool(true, "Show Pullbacks?", group='VISUALS')
 
 emaK1K11crosscolour  = input.color(color.new(#FF69B4, 10), "EMA Cross K4-K22", group='EMA Rectangles')
@@ -210,6 +222,7 @@ useWicksForAllBandCheck = input.bool(false, "Check wicks when peeking above all 
 dojiTF1         = input.timeframe("D", "Doji Detection Timeframe", group='DOJI S/R ZONES')
 dojiTF1_OCpct   = input.float(20.00,   "---> OC% threshold (body/open)",      minval=0.00, maxval=50.0,  step=0.1, group='DOJI S/R ZONES')
 dojiTF1_WickMin = input.float(80.0,    "---> Wick% minimum (wick/total range)", minval=50.0,  maxval=99.9, step=0.5, group='DOJI S/R ZONES')
+
 showDoji1       = input.bool(false, "Doji Set #1", group='DOJI S/R ZONES')
 showDoji2       = input.bool(false, "Doji Set #2", group='DOJI S/R ZONES')
 showDoji3       = input.bool(false, "Doji Set #3", group='DOJI S/R ZONES')
@@ -250,6 +263,13 @@ dojiTF1_Close = request.security(syminfo.tickerid, dojiTF1, close, lookahead=bar
 dojiTF1_High  = request.security(syminfo.tickerid, dojiTF1, high,  lookahead=barmerge.lookahead_off)
 dojiTF1_Low   = request.security(syminfo.tickerid, dojiTF1, low,   lookahead=barmerge.lookahead_off)
 dojiTF1_Time  = request.security(syminfo.tickerid, dojiTF1, time,  lookahead = barmerge.lookahead_off)
+
+// Separate security fetches for the independently-plotted doji detection (dojiPlot*).
+dojiPlot_O  = request.security(syminfo.tickerid, dojiPlotTF,      open,  lookahead=barmerge.lookahead_off)
+dojiPlot_H  = request.security(syminfo.tickerid, dojiPlotTF,      high,  lookahead=barmerge.lookahead_off)
+dojiPlot_L  = request.security(syminfo.tickerid, dojiPlotTF,      low,   lookahead=barmerge.lookahead_off)
+dojiPlot_C  = request.security(syminfo.tickerid, dojiPlotTF,      close, lookahead=barmerge.lookahead_off)
+dojiPlot_T  = request.security(syminfo.tickerid, dojiPlotTF,      time,  lookahead=barmerge.lookahead_off)
 
 // For SR zone boxes
 //htfOpen  = request.security(syminfo.tickerid, selectedperiod2, open,  lookahead=barmerge.lookahead_off)
@@ -636,6 +656,58 @@ f_drawOrderedZone(color _col, float _band1, float _band2, float _band3, float _b
     didDrawOrderedZone
 
 
+// Draws a right-extended candle-origin zone when ALL defined band pairs
+// (up to six) cross on the same candle. Unused pair slots must be passed as
+// na and are skipped; at least one valid (non-na) pair is required to trigger,
+// so a single defined pair is enough to fire the zone.
+f_drawBandCrossZone(color _col, float _a1, float _b1, float _a2, float _b2, float _a3, float _b3, float _a4, float _b4, float _a5, float _b5, float _a6, float _b6) =>
+    valid1 = not na(_a1) and not na(_b1)
+    valid2 = not na(_a2) and not na(_b2)
+    valid3 = not na(_a3) and not na(_b3)
+    valid4 = not na(_a4) and not na(_b4)
+    valid5 = not na(_a5) and not na(_b5)
+    valid6 = not na(_a6) and not na(_b6)
+    // Crosses are computed unconditionally (every bar) so ta.cross history stays consistent.
+    crossed1 = ta.cross(_a1, _b1)
+    crossed2 = ta.cross(_a2, _b2)
+    crossed3 = ta.cross(_a3, _b3)
+    crossed4 = ta.cross(_a4, _b4)
+    crossed5 = ta.cross(_a5, _b5)
+    crossed6 = ta.cross(_a6, _b6)
+    pairOK1 = not valid1 or crossed1
+    pairOK2 = not valid2 or crossed2
+    pairOK3 = not valid3 or crossed3
+    pairOK4 = not valid4 or crossed4
+    pairOK5 = not valid5 or crossed5
+    pairOK6 = not valid6 or crossed6
+    anyDefined = valid1 or valid2 or valid3 or valid4 or valid5 or valid6
+    allCrossed = anyDefined and pairOK1 and pairOK2 and pairOK3 and pairOK4 and pairOK5 and pairOK6
+    didDrawBandCrossZone = false
+    if allCrossed and drawBandCrossZones
+        // Reference price for wick/body distance math: midpoint of the first defined pair.
+        _crossPrice = valid1 ? (_a1 + _b1) / 2 : valid2 ? (_a2 + _b2) / 2 : valid3 ? (_a3 + _b3) / 2 : valid4 ? (_a4 + _b4) / 2 : valid5 ? (_a5 + _b5) / 2 : (_a6 + _b6) / 2
+        bodyTop = math.max(open, close)
+        bodyBot = math.min(open, close)
+        distHigh = math.abs(high - _crossPrice)
+        distLow = math.abs(low - _crossPrice)
+        distOpen = math.abs(open - _crossPrice)
+        distClose = math.abs(close - _crossPrice)
+        farthestWickIsHigh = distHigh >= distLow
+        closestWickIsHigh = distHigh <= distLow
+        farthestBody = distOpen >= distClose ? open : close
+        closestBody = distOpen <= distClose ? open : close
+        newTop = bandCrossRectangleOrigin == "Far Wick" ? math.max(farthestWickIsHigh ? high : low, farthestBody) : bandCrossRectangleOrigin == "Near Wick" ? math.max(closestWickIsHigh ? high : low, closestBody) : bandCrossRectangleOrigin == "High/Low" ? high : bodyTop
+        newBot = bandCrossRectangleOrigin == "Far Wick" ? math.min(farthestWickIsHigh ? high : low, farthestBody) : bandCrossRectangleOrigin == "Near Wick" ? math.min(closestWickIsHigh ? high : low, closestBody) : bandCrossRectangleOrigin == "High/Low" ? low : bodyBot
+        if drawCrossRectanglesOverlapping
+            f_trackOverlappingCrossZone(newTop, newBot, _col)
+            didDrawBandCrossZone := true
+        else
+            if not f_crossZoneOverlapsRegistry(newTop, newBot) and not f_crossZoneWithinProximity(newTop, newBot, crossZoneProximityTicks * syminfo.mintick)
+                f_trackCrossZone(newTop, newBot, _col)
+                didDrawBandCrossZone := true
+    didDrawBandCrossZone
+
+
 
 if (drawOrderedZones)
     // Definitions for marking candles where K-bands appear in desired order (matched downwards). Eights inputs must be specified, so fill any used slots with the text string "na"
@@ -674,6 +746,19 @@ if (drawOrderedZones)
 
     bandOrder26 = f_drawOrderedZone(color.new(#FF0000, 0), K4Lower, K44Upper, na, na, na, na, na, na)
     bandOrder27 = f_drawOrderedZone(color.new(#FF0000, 0), K4Lower, K44Lower, na, na, na, na, na, na)
+
+
+
+if (drawBandCrossZones)
+    // Definitions for marking candles where band pairs cross on the SAME candle.
+    // Up to six band pairs per call; ALL defined pairs must cross to trigger.
+    // You must populate unused pair slots with na
+
+    bandCross1 = f_drawBandCrossZone(color.new(#FF0000, 0), K3Lower, K55Lower, na, na, na, na, na, na, na, na, na, na)
+    bandCross2 = f_drawBandCrossZone(color.new(#FF0000, 0), K5Lower, K33Lower, na, na, na, na, na, na, na, na, na, na)
+    bandCross3 = f_drawBandCrossZone(color.new(#FF0000, 0), K3Upper, K55Upper, na, na, na, na, na, na, na, na, na, na)
+    bandCross4 = f_drawBandCrossZone(color.new(#FF0000, 0), K5Upper, K33Upper, na, na, na, na, na, na, na, na, na, na)
+
 
 
 
@@ -1320,6 +1405,18 @@ candleDoji4 = (showDoji4) and (f_drIsDoji(dojiTF1_Open, dojiTF1_High, dojiTF1_Lo
 candleDoji5 = (showDoji5) and (f_drIsDoji(dojiTF1_Open, dojiTF1_High, dojiTF1_Low, dojiTF1_Close, dojiTF1_OCpct, dojiTF1_WickMin))
 candleDoji6 = (showDoji6) and (f_drIsDoji(dojiTF1_Open, dojiTF1_High, dojiTF1_Low, dojiTF1_Close, dojiTF1_OCpct, dojiTF1_WickMin))
 //candleDoji7 = (showDoji7) and (f_drIsDoji(dojiTF1_Open, dojiTF1_High, dojiTF1_Low, dojiTF1_Close, dojiTF1_OCpct, dojiTF1_WickMin))
+
+//───────────── UNCONDITIONAL DOJI DETECTION (dojiPlot*) ─────────────//
+// Runs f_drIsDoji on the separate dojiPlot* inputs every bar, regardless of
+// showDoji1-6 toggles and with no dependency on any EMA crossover or signal
+// condition. Gated behind the showDojis input so it can be toggled off.
+// Use this for alerts or for plotting doji levels separately on the chart,
+// independent of the original dojiTF1 detection.
+unconditionalDoji = showDojis and f_drIsDoji(dojiPlot_O, dojiPlot_H, dojiPlot_L, dojiPlot_C, dojiPlotOCpct, dojiPlotWickMin)
+
+// Optional visual: color the bar when an unconditional doji occurs.
+barcolor(unconditionalDoji ? dojiColour : na)
+
 
 // Double-sized levels
 //dojiDouble1 = (dojiTF1_High - dojiTF1_Low) * dojiSizeMult
