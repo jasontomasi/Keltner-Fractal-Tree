@@ -84,6 +84,7 @@ ema6_multi  = input.float(5.4, minval=1, maxval=365, title="K6 Multiplier", grou
 candlesrc   = input.source(close, "Source", group='INPUTS')
 atrlength   = input.int(10, minval=1, maxval=50, title="ATR Length", group='INPUTS')
 
+swedishRounding = input.bool(true, "Swedish Rounding $$$", group='VISUALS', tooltip="Round all calculated levels to the nearest 0.05 (Swedish rounding). DO NOT USE ON CRYPTOCURRENCY.")
 
 drawSRred = input.bool(false, "Show S/R (red lines)?", group='VISUALS')
 drawSRredDedup = input.float(1.9, "---> Deduplication proximity (%)", minval=0.0, maxval=100.0, step=0.01, group='VISUALS')
@@ -189,6 +190,9 @@ shiftiesTF    = input.string("Both", "Shifties Timeframes", options=["Timeframe 
 showShiftTF1  = shiftiesTF != "Timeframe 2"
 showShiftTF2  = shiftiesTF != "Timeframe 1"
 drawShiftiesColor = input.color(color.new(#FF5252, 0), "Shifties Color", group='VISUALS')
+drawShiftiesHighLow = input.bool(false, "Show Shifties High/Low lines?", group='VISUALS')
+shiftiesHighLowSource = input.string("Wicks", "---> High/Low from", options=["Wicks", "Bodies"], group='VISUALS', tooltip="Draw the high/low lines of a completed Shifties series from the candle wicks (high/low) or the candle bodies (max/min of open/close).")
+drawShiftiesHighLowColor = input.color(color.new(#FF0000, 0), "---> High/Low Line Color", group='VISUALS')
 drawPullbacks = input.bool(true, "Show Pullbacks?", group='VISUALS')
 
 emaK1K11crosscolour  = input.color(color.new(#FF69B4, 10), "EMA Cross K4-K22", group='EMA Rectangles')
@@ -255,12 +259,10 @@ var label dateLabel = na
 //dojiMarkerColor2 = input.color(color.new(color.aqua,     0), "Doji Marker #2 Color")
 
 // K-Band Gap detection candles (always use selectedperiod1)
-//─────────────────────────────────────────────
 gapOpen  = request.security(syminfo.tickerid, selectedperiod1, open,  lookahead=barmerge.lookahead_off)
 gapClose = request.security(syminfo.tickerid, selectedperiod1, close, lookahead=barmerge.lookahead_off)
 
 // Doji periods (HTF candles)
-//─────────────────────────────────────────────
 dojiTF1_Open  = request.security(syminfo.tickerid, dojiTF1, open,  lookahead=barmerge.lookahead_off)
 dojiTF1_Close = request.security(syminfo.tickerid, dojiTF1, close, lookahead=barmerge.lookahead_off)
 dojiTF1_High  = request.security(syminfo.tickerid, dojiTF1, high,  lookahead=barmerge.lookahead_off)
@@ -278,15 +280,19 @@ dojiPlot_T  = request.security(syminfo.tickerid, dojiPlotTF,      time,  lookahe
 //htfOpen  = request.security(syminfo.tickerid, selectedperiod2, open,  lookahead=barmerge.lookahead_off)
 //htfClose = request.security(syminfo.tickerid, selectedperiod2, close, lookahead=barmerge.lookahead_off)
 
-//─────────────────────────────────────────────
+// Swedish rounding (0.05 rounding) toggle and helper
+// Rounds a price to the nearest 0.05 step when Swedish Rounding is enabled;
+// returns the value unchanged (and na-safe) otherwise.
+f_swedishRound(float _v) =>
+    na(_v) ? _v : swedishRounding ? math.round(_v / 0.05) * 0.05 : _v
+
 // Keltner function
-//─────────────────────────────────────────────
 f_kc(_candlesrc, _emaLen, _atrLen, _mult) =>
     basis = ta.ema(_candlesrc, _emaLen)
     atrVal = ta.atr(_atrLen)
-    upper = basis + _mult * atrVal
-    lower = basis - _mult * atrVal
-    [basis, upper, lower]
+    upper = f_swedishRound(basis + _mult * atrVal)
+    lower = f_swedishRound(basis - _mult * atrVal)
+    [f_swedishRound(basis), upper, lower]
 
 // HTF fetch wrapper — returns Keltner tuple from higher timeframe.
 // NOTE: because request.security resolves only once per chart bar,
@@ -295,9 +301,7 @@ f_kc(_candlesrc, _emaLen, _atrLen, _mult) =>
 f_fetchKC(_tf, _period, _mult) =>
     request.security(syminfo.tickerid, _tf, f_kc(close, _period, atrlength, _mult), lookahead=barmerge.lookahead_off)
 
-//─────────────────────────────────────────────
 // Retrieve Keltner sets (primary W + 2D)
-//─────────────────────────────────────────────
 [K1EMA,  K1Upper,  K1Lower]  = f_fetchKC(selectedperiod1, ema1_period, ema1_multi)
 [K2EMA,  K2Upper,  K2Lower]  = f_fetchKC(selectedperiod1, ema2_period, ema2_multi)
 
@@ -306,11 +310,13 @@ f_fetchKC(_tf, _period, _mult) =>
 [K2EMAb, K2Upperb, K2Lowerb] = f_fetchKC(selectedperiod1b, ema2_period, ema2_multi)
 tf2Time   = request.security(syminfo.tickerid, selectedperiod1b, time, lookahead=barmerge.lookahead_off)
 newTF2bar = tf2Time != tf2Time[1]
+
 // New-candle flag for selectedperiod1 — used so the TF1 pullback/shifties
 // instance evaluates on confirmed (closed) candles, symmetric with TF2.
 // This makes selectedperiod1 and selectedperiod1b fully interchangeable.
 tf1Time   = request.security(syminfo.tickerid, selectedperiod1, time, lookahead=barmerge.lookahead_off)
 newTF1bar = tf1Time != tf1Time[1]
+
 [K3EMA,  K3Upper,  K3Lower]  = f_fetchKC(selectedperiod1, ema3_period, ema3_multi)
 [K4EMA,  K4Upper,  K4Lower]  = f_fetchKC(selectedperiod3, ema4_period, ema4_multi)
 [K5EMA,  K5Upper,  K5Lower]  = f_fetchKC(selectedperiod4, ema5_period, ema5_multi)
@@ -435,26 +441,33 @@ crossEMAK33K55   = ta.cross(K33EMA, K55EMA)
 crossEMAK44K55   = ta.cross(K44EMA, K55EMA)
 crossEMAK6K66    = ta.cross(K6EMA,  K66EMA)
 
-
 // Backwards-compatible alias used by the existing marker plot below.
 crossEMAK3K2     = crossEMAK2K3
 
 
 
-
-//─────────────────────────────────────────
 // EMA CROSSOVER BODY ZONES
 // Uses two horizontal lines + linefill so the zone can extend.right,
 // avoiding large future bar_index projection limits from box.new().
 //─────────────────────────────────────────
 const int MAX_CROSS_ZONES = 120   // each zone uses 2 lines + 1 linefill; keep margin below TV line limits
-var line[] crossZoneTopLines = array.new_line(MAX_CROSS_ZONES)
-var line[] crossZoneBotLines = array.new_line(MAX_CROSS_ZONES)
-var linefill[] crossZoneFills = array.new_linefill(MAX_CROSS_ZONES)
-var float[] crossZoneTops = array.new_float(MAX_CROSS_ZONES, na)
-var float[] crossZoneBots = array.new_float(MAX_CROSS_ZONES, na)
-var int[] crossZoneSlotState = array.new_int(1, 0)
-var int[] crossZoneCountState = array.new_int(1, 0)
+
+// One pooled, reusable set of right-extended zones (two lines + linefill per
+// slot). Cross zones, overlap-only zones and trendline-intersection zones each
+// get their own instance, so the drawing logic stays in one place.
+type ZonePool
+    line[]     topLines
+    line[]     botLines
+    linefill[] fills
+    float[]    tops
+    float[]    bots
+    int[]      slotState
+    int[]      countState
+
+f_createZonePool(int _size) =>
+    ZonePool.new(array.new_line(_size), array.new_line(_size), array.new_linefill(_size), array.new_float(_size, na), array.new_float(_size, na), array.new_int(1, 0), array.new_int(1, 0))
+
+var ZonePool crossZonePool = f_createZonePool(MAX_CROSS_ZONES)
 
 // Separate lightweight registry for rectangles drawn while
 // drawCrossRectanglesOverlapping is enabled. These are never checked
@@ -462,43 +475,36 @@ var int[] crossZoneCountState = array.new_int(1, 0)
 // purely so they get cleaned up (FIFO) once the drawable-object limits
 // are approached, same as the regular cross-zone registry above.
 const int MAX_OVERLAP_ZONES = 120   // each zone uses 2 lines + 1 linefill; keep margin below TV line limits
-var line[] overlapZoneTopLines = array.new_line(MAX_OVERLAP_ZONES)
-var line[] overlapZoneBotLines = array.new_line(MAX_OVERLAP_ZONES)
-var linefill[] overlapZoneFills = array.new_linefill(MAX_OVERLAP_ZONES)
-var int[] overlapZoneSlotState = array.new_int(1, 0)
+var ZonePool overlapZonePool = f_createZonePool(MAX_OVERLAP_ZONES)
 
 const int MAX_TREND_INTERSECTION_ZONES = 120
-var line[] trendIntersectionTopLines = array.new_line(MAX_TREND_INTERSECTION_ZONES)
-var line[] trendIntersectionBotLines = array.new_line(MAX_TREND_INTERSECTION_ZONES)
-var linefill[] trendIntersectionFills = array.new_linefill(MAX_TREND_INTERSECTION_ZONES)
-var float[] trendIntersectionTops = array.new_float(MAX_TREND_INTERSECTION_ZONES, na)
-var float[] trendIntersectionBots = array.new_float(MAX_TREND_INTERSECTION_ZONES, na)
-var int[] trendIntersectionSlotState = array.new_int(1, 0)
-var int[] trendIntersectionCountState = array.new_int(1, 0)
+var ZonePool trendIntersectionPool = f_createZonePool(MAX_TREND_INTERSECTION_ZONES)
 
 // Creates or reuses a pooled two-line/linefill zone slot. This avoids repeated
 // line.new()/linefill.new() churn and prevents TradingView's drawing caps from
 // being exceeded before the script's own fixed-size pools are recycled.
 f_drawPooledCrossZone(line[] _topLines, line[] _botLines, linefill[] _fills, int _slot, float _top, float _bot, color _col) =>
+    topPrice = f_swedishRound(_top)
+    botPrice = f_swedishRound(_bot)
     topLine = array.get(_topLines, _slot)
     botLine = array.get(_botLines, _slot)
     zoneFill = array.get(_fills, _slot)
     if na(topLine)
-        topLine := line.new(bar_index, _top, bar_index + 1, _top, xloc=xloc.bar_index, extend=extend.right, color=_col, style=line.style_solid, width=1)
+        topLine := line.new(bar_index, topPrice, bar_index + 1, topPrice, xloc=xloc.bar_index, extend=extend.right, color=_col, style=line.style_solid, width=1)
         array.set(_topLines, _slot, topLine)
     else
-        line.set_xy1(topLine, bar_index, _top)
-        line.set_xy2(topLine, bar_index + 1, _top)
+        line.set_xy1(topLine, bar_index, topPrice)
+        line.set_xy2(topLine, bar_index + 1, topPrice)
         line.set_extend(topLine, extend.right)
         line.set_color(topLine, _col)
         line.set_style(topLine, line.style_solid)
         line.set_width(topLine, 1)
     if na(botLine)
-        botLine := line.new(bar_index, _bot, bar_index + 1, _bot, xloc=xloc.bar_index, extend=extend.right, color=_col, style=line.style_solid, width=1)
+        botLine := line.new(bar_index, botPrice, bar_index + 1, botPrice, xloc=xloc.bar_index, extend=extend.right, color=_col, style=line.style_solid, width=1)
         array.set(_botLines, _slot, botLine)
     else
-        line.set_xy1(botLine, bar_index, _bot)
-        line.set_xy2(botLine, bar_index + 1, _bot)
+        line.set_xy1(botLine, bar_index, botPrice)
+        line.set_xy2(botLine, bar_index + 1, botPrice)
         line.set_extend(botLine, extend.right)
         line.set_color(botLine, _col)
         line.set_style(botLine, line.style_solid)
@@ -509,153 +515,130 @@ f_drawPooledCrossZone(line[] _topLines, line[] _botLines, linefill[] _fills, int
     else
         linefill.set_color(zoneFill, color.new(_col, 75))
 
-// Returns true when the candidate zone overlaps any already-drawn
-// EMA crossover zone in price. Since existing zones extend.right,
-// any later zone with overlapping price would visually overlap.
-// First-drawn zones take precedence because overlapping new ones are skipped.
-f_crossZoneOverlapsRegistry(_top, _bot) =>
+// Price distance between two price ranges; 0 when they overlap.
+f_rangeGap(float _topA, float _botA, float _topB, float _botB) =>
+    _botA > _topB ? _botA - _topB : (_botB > _topA ? _botB - _topA : 0.0)
+
+// Linear interpolation of the crossing price between two lines whose price
+// difference changes sign between the previous and current bar. When the
+// difference is exactly zero on either bar, that bar's price is used directly.
+f_segmentCrossPrice(float _pPrev, float _pCurr, float _qPrev, float _qCurr) =>
+    diffPrev = _pPrev - _qPrev
+    diffCurr = _pCurr - _qCurr
+    f_swedishRound(diffCurr == 0 ? _pCurr : diffPrev == 0 ? _pPrev : _pPrev + (_pCurr - _pPrev) * (diffPrev / (diffPrev - diffCurr)))
+
+// Returns true when the candidate zone (_top/_bot) either overlaps a registered
+// zone or lies within _tolerance price distance of one. When _allowProximity is
+// false only true overlaps count (used by the trend-intersection registry).
+// First-drawn zones take precedence because blocked new ones are skipped.
+f_zoneBlocksDraw(ZonePool _pool, float _top, float _bot, float _tolerance, bool _allowProximity) =>
     candidateTop = math.max(_top, _bot)
     candidateBot = math.min(_top, _bot)
-    sz = array.get(crossZoneCountState, 0)
+    sz = array.get(_pool.countState, 0)
     hit = false
     if sz > 0
         for i = 0 to sz - 1
-            existingTop = array.get(crossZoneTops, i)
-            existingBot = array.get(crossZoneBots, i)
-            priceRangeOverlaps = not na(existingTop) and not na(existingBot) and candidateBot <= existingTop and candidateTop >= existingBot
-            if priceRangeOverlaps
-                hit := true
+            existingTop = array.get(_pool.tops, i)
+            existingBot = array.get(_pool.bots, i)
+            if not na(existingTop) and not na(existingBot)
+                gap = f_rangeGap(candidateTop, candidateBot, existingTop, existingBot)
+                priceRangeOverlaps = candidateBot <= existingTop and candidateTop >= existingBot
+                if priceRangeOverlaps or (_allowProximity and _tolerance > 0 and gap < _tolerance)
+                    hit := true
+                    break
     hit
 
-// Returns true when the candidate zone overlaps any already-drawn
-// trendline-intersection zone in price. Since existing zones extend.right,
-// any later zone with overlapping price would visually overlap.
-// First-drawn zones take precedence because overlapping new ones are skipped.
-f_trendZoneOverlapsRegistry(_top, _bot) =>
-    candidateTop = math.max(_top, _bot)
-    candidateBot = math.min(_top, _bot)
-    sz = array.get(trendIntersectionCountState, 0)
-    hit = false
-    if sz > 0
-        for i = 0 to sz - 1
-            existingTop = array.get(trendIntersectionTops, i)
-            existingBot = array.get(trendIntersectionBots, i)
-            priceRangeOverlaps = not na(existingTop) and not na(existingBot) and candidateBot <= existingTop and candidateTop >= existingBot
-            if priceRangeOverlaps
-                hit := true
-    hit
+// Registers the zone in the pool's FIFO ring (advancing the slot), and
+// optionally records its price range for later overlap checks.
+f_trackZone(ZonePool _pool, float _top, float _bot, color _col, bool _registerRange) =>
+    slot = array.get(_pool.slotState, 0)
+    poolSize = array.size(_pool.topLines)
+    topPrice = f_swedishRound(_top)
+    botPrice = f_swedishRound(_bot)
+    f_drawPooledCrossZone(_pool.topLines, _pool.botLines, _pool.fills, slot, topPrice, botPrice, _col)
+    if _registerRange
+        registeredTop = math.max(topPrice, botPrice)
+        registeredBot = math.min(topPrice, botPrice)
+        count = array.get(_pool.countState, 0)
+        array.set(_pool.tops, slot, registeredTop)
+        array.set(_pool.bots, slot, registeredBot)
+        array.set(_pool.countState, 0, math.min(count + 1, poolSize))
+    array.set(_pool.slotState, 0, (slot + 1) % poolSize)
 
+// Draws a zone into the appropriate pool (overlap-checked vs. unconditional)
+// according to the shared cross-zone drawing flags. Returns true when drawn.
+f_typePlaceCrossZone(float _top, float _bot, color _col) =>
+    drawn = false
+    if drawCrossRectanglesOverlapping
+        f_trackZone(overlapZonePool, _top, _bot, _col, false)
+        drawn := true
+    else
+        if not f_zoneBlocksDraw(crossZonePool, _top, _bot, crossZoneProximityTicks * syminfo.mintick, true)
+            f_trackZone(crossZonePool, _top, _bot, _col, true)
+            drawn := true
+    drawn
+
+// Backwards-compatible helpers (used by the band-order / band-cross engines).
 f_trackCrossZone(_top, _bot, _col) =>
-    registeredTop = math.max(_top, _bot)
-    registeredBot = math.min(_top, _bot)
-    slot = array.get(crossZoneSlotState, 0)
-    count = array.get(crossZoneCountState, 0)
-    f_drawPooledCrossZone(crossZoneTopLines, crossZoneBotLines, crossZoneFills, slot, _top, _bot, _col)
-    array.set(crossZoneTops, slot, registeredTop)
-    array.set(crossZoneBots, slot, registeredBot)
-    array.set(crossZoneSlotState, 0, (slot + 1) % MAX_CROSS_ZONES)
-    array.set(crossZoneCountState, 0, math.min(count + 1, MAX_CROSS_ZONES))
+    f_trackZone(crossZonePool, _top, _bot, _col, true)
 
-// Tracks a cross rectangle drawn while overlap-checking is disabled, so it
-// can still be FIFO-cleaned once MAX_OVERLAP_ZONES is exceeded, without
-// ever participating in overlap/proximity checks.
 f_trackOverlappingCrossZone(_top, _bot, _col) =>
-    slot = array.get(overlapZoneSlotState, 0)
-    f_drawPooledCrossZone(overlapZoneTopLines, overlapZoneBotLines, overlapZoneFills, slot, _top, _bot, _col)
-    array.set(overlapZoneSlotState, 0, (slot + 1) % MAX_OVERLAP_ZONES)
+    f_trackZone(overlapZonePool, _top, _bot, _col, false)
 
 f_trackTrendIntersectionZone(_top, _bot, _col) =>
-    registeredTop = math.max(_top, _bot)
-    registeredBot = math.min(_top, _bot)
-    slot = array.get(trendIntersectionSlotState, 0)
-    count = array.get(trendIntersectionCountState, 0)
-    f_drawPooledCrossZone(trendIntersectionTopLines, trendIntersectionBotLines, trendIntersectionFills, slot, _top, _bot, _col)
-    array.set(trendIntersectionTops, slot, registeredTop)
-    array.set(trendIntersectionBots, slot, registeredBot)
-    array.set(trendIntersectionSlotState, 0, (slot + 1) % MAX_TREND_INTERSECTION_ZONES)
-    array.set(trendIntersectionCountState, 0, math.min(count + 1, MAX_TREND_INTERSECTION_ZONES))
+    f_trackZone(trendIntersectionPool, _top, _bot, _col, true)
 
-// Returns true when the candidate zone (_top/_bot) lies within _tolerance
-// price distance of any already-drawn EMA crossover zone. This lets the
-// user configure a minimum spacing (in price/tick terms) so that new
-// rectangles are not drawn too close to existing ones, independent of
-// the price-range overlap check performed by f_crossZoneOverlapsRegistry.
-f_crossZoneWithinProximity(_top, _bot, _tolerance) =>
-    candidateTop = math.max(_top, _bot)
-    candidateBot = math.min(_top, _bot)
-    sz  = array.get(crossZoneCountState, 0)
-    hit = false
-    if sz > 0 and _tolerance > 0
-        for i = 0 to sz - 1
-            existingTop = array.get(crossZoneTops, i)
-            existingBot = array.get(crossZoneBots, i)
-            // Distance between the candidate zone and the existing zone.
-            // 0 when the ranges overlap, otherwise the gap between them.
-            gap = not na(existingTop) and not na(existingBot) ? (candidateBot > existingTop ? candidateBot - existingTop : (existingBot > candidateTop ? existingBot - candidateTop : 0.0)) : na
-            if not na(gap) and gap < _tolerance
-                hit := true
-    hit
+// Computes the candle-origin rectangle for a layer between newTop (high side)
+// and newBot (low side) around a reference price, for the given origin mode.
+// Shared by the ordered-zone, band-cross, cross-box and trend-intersection engines.
+f_zoneBounds(float _crossPrice, string _origin) =>
+    bodyTop = math.max(open, close)
+    bodyBot = math.min(open, close)
+    distHigh = math.abs(high - _crossPrice)
+    distLow = math.abs(low - _crossPrice)
+    distOpen = math.abs(open - _crossPrice)
+    distClose = math.abs(close - _crossPrice)
+    farthestWickIsHigh = distHigh >= distLow
+    closestWickIsHigh = distHigh <= distLow
+    farthestBody = distOpen >= distClose ? open : close
+    closestBody = distOpen <= distClose ? open : close
+    newTop = _origin == "Far Wick" ? math.max(farthestWickIsHigh ? high : low, farthestBody) : _origin == "Near Wick" ? math.max(closestWickIsHigh ? high : low, closestBody) : _origin == "High/Low" ? high : bodyTop
+    newBot = _origin == "Far Wick" ? math.min(farthestWickIsHigh ? high : low, farthestBody) : _origin == "Near Wick" ? math.min(closestWickIsHigh ? high : low, closestBody) : _origin == "High/Low" ? low : bodyBot
+    [f_swedishRound(newTop), f_swedishRound(newBot)]
 
 // Draws a right-extended candle-origin zone on the first bar of a continuous
 // ordered-band series. Bands are supplied from top to bottom; up to 8 bands are
 // supported. The first na band ends the comparison list, so explicit trailing
 // na arguments can be used for shorter definitions.
 f_drawOrderedZone(color _col, float _band1, float _band2, float _band3, float _band4, float _band5, float _band6, float _band7, float _band8) =>
-    activeBands = 0
-    activeBands := not na(_band1) ? 1 : activeBands
-    activeBands := activeBands == 1 and not na(_band2) ? 2 : activeBands
-    activeBands := activeBands == 2 and not na(_band3) ? 3 : activeBands
-    activeBands := activeBands == 3 and not na(_band4) ? 4 : activeBands
-    activeBands := activeBands == 4 and not na(_band5) ? 5 : activeBands
-    activeBands := activeBands == 5 and not na(_band6) ? 6 : activeBands
-    activeBands := activeBands == 6 and not na(_band7) ? 7 : activeBands
-    activeBands := activeBands == 7 and not na(_band8) ? 8 : activeBands
+    bands = array.from(_band1, _band2, _band3, _band4, _band5, _band6, _band7, _band8)
 
+    // Count the contiguous, non-na leading bands (first na ends the list).
+    activeBands = 0
+    for b in bands
+        if na(b)
+            break
+        activeBands += 1
+
+    // Bands must be strictly descending: band1 > band2 > ... > bandN.
     orderOK = activeBands >= 2
-    orderOK := orderOK and (activeBands < 2 or _band1 > _band2)
-    orderOK := orderOK and (activeBands < 3 or _band2 > _band3)
-    orderOK := orderOK and (activeBands < 4 or _band3 > _band4)
-    orderOK := orderOK and (activeBands < 5 or _band4 > _band5)
-    orderOK := orderOK and (activeBands < 6 or _band5 > _band6)
-    orderOK := orderOK and (activeBands < 7 or _band6 > _band7)
-    orderOK := orderOK and (activeBands < 8 or _band7 > _band8)
+    for i = 1 to activeBands - 1
+        orderOK := orderOK and array.get(bands, i - 1) > array.get(bands, i)
 
     firstInSeries = orderOK and not orderOK[1]
     peekPrice = orderedZonePeekUseWick ? high : math.max(open, close)
     peekOK = false
-    peekOK := peekOK or (not na(_band1) and peekPrice > _band1)
-    peekOK := peekOK or (not na(_band2) and peekPrice > _band2)
-    peekOK := peekOK or (not na(_band3) and peekPrice > _band3)
-    peekOK := peekOK or (not na(_band4) and peekPrice > _band4)
-    peekOK := peekOK or (not na(_band5) and peekPrice > _band5)
-    peekOK := peekOK or (not na(_band6) and peekPrice > _band6)
-    peekOK := peekOK or (not na(_band7) and peekPrice > _band7)
-    peekOK := peekOK or (not na(_band8) and peekPrice > _band8)
+    for b in bands
+        if not na(b) and peekPrice > b
+            peekOK := true
     peekRequirementMet = not orderedZonesRequirePeek or peekOK
     didDrawOrderedZone = false
     if firstInSeries and drawOrderedZones and peekRequirementMet
         innerA = activeBands <= 2 ? _band1 : activeBands <= 4 ? _band2 : activeBands <= 6 ? _band3 : _band4
         innerB = activeBands <= 2 ? _band2 : activeBands <= 4 ? _band3 : activeBands <= 6 ? _band4 : _band5
-        _crossPrice = (innerA + innerB) / 2
-        bodyTop = math.max(open, close)
-        bodyBot = math.min(open, close)
-        distHigh = math.abs(high - _crossPrice)
-        distLow = math.abs(low - _crossPrice)
-        distOpen = math.abs(open - _crossPrice)
-        distClose = math.abs(close - _crossPrice)
-        farthestWickIsHigh = distHigh >= distLow
-        closestWickIsHigh = distHigh <= distLow
-        farthestBody = distOpen >= distClose ? open : close
-        closestBody = distOpen <= distClose ? open : close
-        newTop = orderedRectangleOrigin == "Far Wick" ? math.max(farthestWickIsHigh ? high : low, farthestBody) : orderedRectangleOrigin == "Near Wick" ? math.max(closestWickIsHigh ? high : low, closestBody) : orderedRectangleOrigin == "High/Low" ? high : bodyTop
-        newBot = orderedRectangleOrigin == "Far Wick" ? math.min(farthestWickIsHigh ? high : low, farthestBody) : orderedRectangleOrigin == "Near Wick" ? math.min(closestWickIsHigh ? high : low, closestBody) : orderedRectangleOrigin == "High/Low" ? low : bodyBot
-        if drawCrossRectanglesOverlapping
-            f_trackOverlappingCrossZone(newTop, newBot, _col)
+        [newTop, newBot] = f_zoneBounds((innerA + innerB) / 2, orderedRectangleOrigin)
+        if f_typePlaceCrossZone(newTop, newBot, _col)
             didDrawOrderedZone := true
-        else
-            if not f_crossZoneOverlapsRegistry(newTop, newBot) and not f_crossZoneWithinProximity(newTop, newBot, crossZoneProximityTicks * syminfo.mintick)
-                f_trackCrossZone(newTop, newBot, _col)
-                didDrawOrderedZone := true
     didDrawOrderedZone
 
 
@@ -689,25 +672,9 @@ f_drawBandCrossZone(color _col, float _a1, float _b1, float _a2, float _b2, floa
     if allCrossed and drawBandCrossZones
         // Reference price for wick/body distance math: midpoint of the first defined pair.
         _crossPrice = valid1 ? (_a1 + _b1) / 2 : valid2 ? (_a2 + _b2) / 2 : valid3 ? (_a3 + _b3) / 2 : valid4 ? (_a4 + _b4) / 2 : valid5 ? (_a5 + _b5) / 2 : (_a6 + _b6) / 2
-        bodyTop = math.max(open, close)
-        bodyBot = math.min(open, close)
-        distHigh = math.abs(high - _crossPrice)
-        distLow = math.abs(low - _crossPrice)
-        distOpen = math.abs(open - _crossPrice)
-        distClose = math.abs(close - _crossPrice)
-        farthestWickIsHigh = distHigh >= distLow
-        closestWickIsHigh = distHigh <= distLow
-        farthestBody = distOpen >= distClose ? open : close
-        closestBody = distOpen <= distClose ? open : close
-        newTop = bandCrossRectangleOrigin == "Far Wick" ? math.max(farthestWickIsHigh ? high : low, farthestBody) : bandCrossRectangleOrigin == "Near Wick" ? math.max(closestWickIsHigh ? high : low, closestBody) : bandCrossRectangleOrigin == "High/Low" ? high : bodyTop
-        newBot = bandCrossRectangleOrigin == "Far Wick" ? math.min(farthestWickIsHigh ? high : low, farthestBody) : bandCrossRectangleOrigin == "Near Wick" ? math.min(closestWickIsHigh ? high : low, closestBody) : bandCrossRectangleOrigin == "High/Low" ? low : bodyBot
-        if drawCrossRectanglesOverlapping
-            f_trackOverlappingCrossZone(newTop, newBot, _col)
+        [newTop, newBot] = f_zoneBounds(_crossPrice, bandCrossRectangleOrigin)
+        if f_typePlaceCrossZone(newTop, newBot, _col)
             didDrawBandCrossZone := true
-        else
-            if not f_crossZoneOverlapsRegistry(newTop, newBot) and not f_crossZoneWithinProximity(newTop, newBot, crossZoneProximityTicks * syminfo.mintick)
-                f_trackCrossZone(newTop, newBot, _col)
-                didDrawBandCrossZone := true
     didDrawBandCrossZone
 
 
@@ -764,8 +731,6 @@ if (drawBandCrossZones)
 
 
 
-
-
 // Name kept for compatibility with the existing f_drawCrossBox(...) calls.
 f_drawCrossBox(_cond, _col, _emaA, _emaB) =>
     _crossPrice = (_emaA + _emaB) / 2
@@ -777,30 +742,11 @@ f_drawCrossBox(_cond, _col, _emaA, _emaB) =>
     isDojiCrossBox = filterDojiCrossBox and (ocPctCrossBox < crossBoxDojiOCpct)
     didDrawCrossBox = false
     if _cond and drawCrossRectangles and not isDojiCrossBox
-        bodyTop = math.max(open, close)
-        bodyBot = math.min(open, close)
-        distHigh = math.abs(high - _crossPrice)
-        distLow = math.abs(low - _crossPrice)
-        distOpen = math.abs(open - _crossPrice)
-        distClose = math.abs(close - _crossPrice)
-        farthestWickIsHigh = distHigh >= distLow
-        closestWickIsHigh = distHigh <= distLow
-        farthestBody = distOpen >= distClose ? open : close
-        closestBody = distOpen <= distClose ? open : close
-        newTop = crossRectangleOrigin == "Far Wick" ? math.max(farthestWickIsHigh ? high : low, farthestBody) : crossRectangleOrigin == "Near Wick" ? math.max(closestWickIsHigh ? high : low, closestBody) : crossRectangleOrigin == "High/Low" ? high : bodyTop
-        newBot = crossRectangleOrigin == "Far Wick" ? math.min(farthestWickIsHigh ? high : low, farthestBody) : crossRectangleOrigin == "Near Wick" ? math.min(closestWickIsHigh ? high : low, closestBody) : crossRectangleOrigin == "High/Low" ? low : bodyBot
-        if drawCrossRectanglesOverlapping
-            // Overlap checking disabled: draw the rectangle unconditionally.
-            // It is NOT registered in the overlap/proximity tracking arrays,
-            // so it never blocks (or is blocked by) other cross rectangles.
-            // It uses a separate fixed-size reusable pool so drawing limits
-            // cannot be exceeded by repeated line/linefill creation.
-            f_trackOverlappingCrossZone(newTop, newBot, _col)
+        // Overlap drawing is delegated to f_typePlaceCrossZone: it either uses the
+        // overlap-only pool (unconditional) or the overlap/proximity-checked pool.
+        [newTop, newBot] = f_zoneBounds(_crossPrice, crossRectangleOrigin)
+        if f_typePlaceCrossZone(newTop, newBot, _col)
             didDrawCrossBox := true
-        else
-            if not f_crossZoneOverlapsRegistry(newTop, newBot) and not f_crossZoneWithinProximity(newTop, newBot, crossZoneProximityTicks * syminfo.mintick)
-                f_trackCrossZone(newTop, newBot, _col)
-                didDrawCrossBox := true
     didDrawCrossBox
 
 
@@ -859,11 +805,9 @@ canPlotK1topK2top = na(lastK1topK2top) or (bar_index - lastK1topK2top > 6)
 
 
 
-//─────────────────────────────────────────────
 // LINE LIFECYCLE REGISTRY
 // TradingView caps drawable lines per script (default 500).
-// We keep a FIFO queue of line IDs so oldest lines are deleted
-// before the runtime limit is hit.
+// We keep a FIFO queue of line IDs so oldest lines are deleted before the runtime limit is hit.
 //─────────────────────────────────────────────
 var line[] lineRegistry = array.new_line()
 const int MAX_LINES = 480   // safety margin below TV limit
@@ -900,12 +844,14 @@ f_drTooClose(_price, _arr, _dedupPct) =>
             safeRef = math.max(math.abs(ref), syminfo.mintick)
             if math.abs(_price - ref) / safeRef * 100.0 < _dedupPct
                 hit := true
+                break
     hit
 
 f_formatCurrency(_price) =>
-    rounded = math.round(_price)
-    isWhole = math.abs(_price - rounded) < syminfo.mintick
-    "$" + (isWhole ? str.tostring(_price, "#,##0") : str.tostring(_price, "#,##0.0000"))
+    _p = f_swedishRound(_price)
+    rounded = math.round(_p)
+    isWhole = math.abs(_p - rounded) < syminfo.mintick
+    "$" + (isWhole ? str.tostring(_p, "#,##0") : str.tostring(_p, "#,##0.0000"))
 
 f_gapPeek(_o, _c, _u1, _l1, _u2, _l2, _col) =>
     // Combined ranges
@@ -928,14 +874,14 @@ f_gapPeek(_o, _c, _u1, _l1, _u2, _l2, _col) =>
 
     // Execute drawing
     if (peekDown and drawSRgreen)
-        lowestLower = math.min(_l1, _l2)
+        lowestLower = f_swedishRound(math.min(_l1, _l2))
         if not f_drTooClose(lowestLower, srgreen_prices, drawSRgreenDedup)
             array.push(srgreen_prices, lowestLower)
             f_trackLabel(label.new(bar_index, lowestLower, str.tostring(jasonDateTime) + ": " + f_formatCurrency(lowestLower), xloc=xloc.bar_index, yloc=yloc.price, style=label.style_label_right, textcolor=#000000, color=#1E90FF, size=size.normal, text_formatting=text.format_bold))
             f_trackLine(line.new(bar_index, lowestLower, bar_index+1, lowestLower, xloc=xloc.bar_index, extend=extend.right, color=_col, style=line.style_solid, width=2))
 
     if (peekUp and drawSRgreen)
-        highestUpper = math.max(_u1, _u2)
+        highestUpper = f_swedishRound(math.max(_u1, _u2))
         if not f_drTooClose(highestUpper, srgreen_prices, drawSRgreenDedup)
             array.push(srgreen_prices, highestUpper)
             f_trackLabel(label.new(bar_index, highestUpper, str.tostring(jasonDateTime) + ": " + f_formatCurrency(highestUpper), xloc=xloc.bar_index, yloc=yloc.price, style=label.style_label_right, textcolor=#000000, color=#1E90FF, size=size.normal, text_formatting=text.format_bold))
@@ -949,7 +895,7 @@ f_gapPeek(_o, _c, _u1, _l1, _u2, _l2, _col) =>
 [peekUp1, peekDown1] = f_gapPeek(gapOpen, gapClose, K1Upper, K1Lower, K2Upper, K2Lower, orderblockcolour1)
 [peekUp2, peekDown2] = f_gapPeek(gapOpen, gapClose, K2Upper, K2Lower, K1Upper, K1Lower, orderblockcolour1)
 
-//  [peekUp4, peekDown4] = f_gapPeek(gapOpen, gapClose, K4Upper, K4Lower, K4Upper, K4Lower, orderblockcolour4)
+// [peekUp4, peekDown4] = f_gapPeek(gapOpen, gapClose, K4Upper, K4Lower, K4Upper, K4Lower, orderblockcolour4)
 // [peekUp44, peekDown44] = f_gapPeek(gapOpen, gapClose, K44Upper, K44Lower, K44Upper, K44Lower, orderblockcolour44)
 
 // [peekUp6, peekDown6] = f_gapPeek(gapOpen, gapClose, K6Upper, K6Lower, K6Upper, K6Lower, orderblockcolour6)
@@ -967,104 +913,67 @@ f_gapPeek(_o, _c, _u1, _l1, _u2, _l2, _col) =>
 //─────────────────────────────────────────────
 // EMA Cross Markers
 //─────────────────────────────────────────────
-plotK1K2cross = showEMACrossMarkers ? (crossEMAK1K2 ? K1EMA : na) : na
-plotK1K3cross = showEMACrossMarkers ? (crossEMAK1K3 ? K1EMA : na) : na
-plotK1K4cross = showEMACrossMarkers ? (crossEMAK1K4 ? K1EMA : na) : na
-plotK1K5cross = showEMACrossMarkers ? (crossEMAK1K5 ? K1EMA : na) : na
-plotK1K11cross = showEMACrossMarkers ? (crossEMAK1K11 ? K1EMA : na) : na
-plotK1K22cross = showEMACrossMarkers ? (crossEMAK1K22 ? K1EMA : na) : na
-plotK1K33cross = showEMACrossMarkers ? (crossEMAK1K33 ? K1EMA : na) : na
-plotK1K44cross = showEMACrossMarkers ? (crossEMAK1K44 ? K1EMA : na) : na
-plotK1K55cross = showEMACrossMarkers ? (crossEMAK1K55 ? K1EMA : na) : na
-plotK2K3cross = showEMACrossMarkers ? (crossEMAK2K3 ? K2EMA : na) : na
-plotK2K4cross = showEMACrossMarkers ? (crossEMAK2K4 ? K2EMA : na) : na
-plotK2K5cross = showEMACrossMarkers ? (crossEMAK2K5 ? K2EMA : na) : na
-plotK2K11cross = showEMACrossMarkers ? (crossEMAK2K11 ? K2EMA : na) : na
-plotK2K22cross = showEMACrossMarkers ? (crossEMAK2K22 ? K2EMA : na) : na
-plotK2K33cross = showEMACrossMarkers ? (crossEMAK2K33 ? K2EMA : na) : na
-plotK2K44cross = showEMACrossMarkers ? (crossEMAK2K44 ? K2EMA : na) : na
-plotK2K55cross = showEMACrossMarkers ? (crossEMAK2K55 ? K2EMA : na) : na
-plotK3K4cross = showEMACrossMarkers ? (crossEMAK3K4 ? K3EMA : na) : na
-plotK3K5cross = showEMACrossMarkers ? (crossEMAK3K5 ? K3EMA : na) : na
-plotK3K11cross = showEMACrossMarkers ? (crossEMAK3K11 ? K3EMA : na) : na
-plotK3K22cross = showEMACrossMarkers ? (crossEMAK3K22 ? K3EMA : na) : na
-plotK3K33cross = showEMACrossMarkers ? (crossEMAK3K33 ? K3EMA : na) : na
-plotK3K44cross = showEMACrossMarkers ? (crossEMAK3K44 ? K3EMA : na) : na
-plotK3K55cross = showEMACrossMarkers ? (crossEMAK3K55 ? K3EMA : na) : na
-plotK4K5cross = showEMACrossMarkers ? (crossEMAK4K5 ? K4EMA : na) : na
-plotK4K11cross = showEMACrossMarkers ? (crossEMAK4K11 ? K4EMA : na) : na
-plotK4K22cross = showEMACrossMarkers ? (crossEMAK4K22 ? K4EMA : na) : na
-plotK4K33cross = showEMACrossMarkers ? (crossEMAK4K33 ? K4EMA : na) : na
-plotK4K44cross = showEMACrossMarkers ? (crossEMAK4K44 ? K4EMA : na) : na
-plotK4K55cross = showEMACrossMarkers ? (crossEMAK4K55 ? K4EMA : na) : na
-plotK5K11cross = showEMACrossMarkers ? (crossEMAK5K11 ? K5EMA : na) : na
-plotK5K22cross = showEMACrossMarkers ? (crossEMAK5K22 ? K5EMA : na) : na
-plotK5K33cross = showEMACrossMarkers ? (crossEMAK5K33 ? K5EMA : na) : na
-plotK5K44cross = showEMACrossMarkers ? (crossEMAK5K44 ? K5EMA : na) : na
-plotK5K55cross = showEMACrossMarkers ? (crossEMAK5K55 ? K5EMA : na) : na
-plotK11K22cross = showEMACrossMarkers ? (crossEMAK11K22 ? K11EMA : na) : na
-plotK11K33cross = showEMACrossMarkers ? (crossEMAK11K33 ? K11EMA : na) : na
-plotK11K44cross = showEMACrossMarkers ? (crossEMAK11K44 ? K11EMA : na) : na
-plotK11K55cross = showEMACrossMarkers ? (crossEMAK11K55 ? K11EMA : na) : na
-plotK22K33cross = showEMACrossMarkers ? (crossEMAK22K33 ? K22EMA : na) : na
-plotK22K44cross = showEMACrossMarkers ? (crossEMAK22K44 ? K22EMA : na) : na
-plotK22K55cross = showEMACrossMarkers ? (crossEMAK22K55 ? K22EMA : na) : na
-plotK33K44cross = showEMACrossMarkers ? (crossEMAK33K44 ? K33EMA : na) : na
-plotK33K55cross = showEMACrossMarkers ? (crossEMAK33K55 ? K33EMA : na) : na
-plotK44K55cross = showEMACrossMarkers ? (crossEMAK44K55 ? K44EMA : na) : na
-plotK6K66cross = showEMACrossMarkers ? (crossEMAK6K66 ? K66EMA : na) : na
+// Cross-marker condition series, evaluated once per pair (preserves the
+// original "marker price at cross" semantics). Active plotshapes below index
+// into this array; row order is the canonical K-pair order.
+markerCross = array.from(
+    showEMACrossMarkers ? (crossEMAK1K2   ? K1EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK1K3   ? K1EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK1K4   ? K1EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK1K5   ? K1EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK1K11  ? K1EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK1K22  ? K1EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK1K33  ? K1EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK1K44  ? K1EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK1K55  ? K1EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK2K3   ? K2EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK2K4   ? K2EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK2K5   ? K2EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK2K11  ? K2EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK2K22  ? K2EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK2K33  ? K2EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK2K44  ? K2EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK2K55  ? K2EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK3K4   ? K3EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK3K5   ? K3EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK3K11  ? K3EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK3K22  ? K3EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK3K33  ? K3EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK3K44  ? K3EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK3K55  ? K3EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK4K5   ? K4EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK4K11  ? K4EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK4K22  ? K4EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK4K33  ? K4EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK4K44  ? K4EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK4K55  ? K4EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK5K11  ? K5EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK5K22  ? K5EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK5K33  ? K5EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK5K44  ? K5EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK5K55  ? K5EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK11K22 ? K11EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK11K33 ? K11EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK11K44 ? K11EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK11K55 ? K11EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK22K33 ? K22EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK22K44 ? K22EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK22K55 ? K22EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK33K44 ? K33EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK33K55 ? K33EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK44K55 ? K44EMA : na) : na,
+    showEMACrossMarkers ? (crossEMAK6K66  ? K66EMA : na) : na
+)
 
-
-
-// Backwards-compatible marker-series alias for the existing K3-K2 naming.
-plotK3K2cross = showEMACrossMarkers ? (crossEMAK3K2 ? K3EMA : na) : na
-
-// plotshape(plotK1K2cross, title="K1-K2 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK1K3cross, title="K1-K3 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK1K4cross, title="K1-K4 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK1K5cross, title="K1-K5 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK1K11cross, title="K1-K11 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK1K22cross, title="K1-K22 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK1K33cross, title="K1-K33 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK1K44cross, title="K1-K44 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK1K55cross, title="K1-K55 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-plotshape(plotK2K3cross, title="K2-K3 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema2crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK2K4cross, title="K2-K4 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema2crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK2K5cross, title="K2-K5 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema2crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK2K11cross, title="K2-K11 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema2crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK2K22cross, title="K2-K22 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema2crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK2K33cross, title="K2-K33 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema2crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK2K44cross, title="K2-K44 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema2crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK2K55cross, title="K2-K55 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema2crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK3K4cross, title="K3-K4 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK3K5cross, title="K3-K5 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK3K11cross, title="K3-K11 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK3K22cross, title="K3-K22 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK3K33cross, title="K3-K33 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK3K44cross, title="K3-K44 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK3K55cross, title="K3-K55 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK4K5cross, title="K4-K5 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK4K11cross, title="K4-K11 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK4K22cross, title="K4-K22 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK4K33cross, title="K4-K33 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-plotshape(plotK4K44cross, title="K4-K44 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema4crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK4K55cross, title="K4-K55 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK5K11cross, title="K5-K11 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK5K22cross, title="K5-K22 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK5K33cross, title="K5-K33 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK5K44cross, title="K5-K44 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK5K55cross, title="K5-K55 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-plotshape(plotK11K22cross, title="K11-K22 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-plotshape(plotK11K33cross, title="K11-K33 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK11K44cross, title="K11-K44 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK11K55cross, title="K11-K55 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
-plotshape(plotK22K33cross, title="K22-K33 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema22crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK22K44cross, title="K22-K44 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema2crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK22K55cross, title="K22-K55 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema2crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK33K44cross, title="K33-K44 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK33K55cross, title="K33-K55 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK44K55cross, title="K44-K55 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
-// plotshape(plotK3K2cross, title="K3-K2 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema3crosscolour, textcolor=emacrossmarkerBorder)
+// Active cross markers (plotshape). Indices mirror the row order above.
+plotshape(array.get(markerCross, 9),  title="K2-K3 Cross",   style=shape.circle, location=location.abovebar, size=size.tiny, color=ema2crosscolour,  textcolor=emacrossmarkerBorder)
+plotshape(array.get(markerCross, 28), title="K4-K44 Cross",  style=shape.circle, location=location.abovebar, size=size.tiny, color=ema4crosscolour,  textcolor=emacrossmarkerBorder)
+plotshape(array.get(markerCross, 35), title="K11-K22 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour,  textcolor=emacrossmarkerBorder)
+plotshape(array.get(markerCross, 36), title="K11-K33 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour,  textcolor=emacrossmarkerBorder)
+plotshape(array.get(markerCross, 39), title="K22-K33 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema22crosscolour, textcolor=emacrossmarkerBorder)
+// The original K3-K2 alias equals the K2-K3 cross, so it was never plotted separately.
+// (plotshape for K1-K2 was also disabled in the original; kept as a reference.)
+// plotshape(array.get(markerCross, 0), title="K1-K2 Cross", style=shape.circle, location=location.abovebar, size=size.tiny, color=ema1crosscolour, textcolor=emacrossmarkerBorder)
 
 //────────────────────────────────────────────
 // TRENDLINE REGISTRIES (dynamically created, one per originating event id).
@@ -1091,29 +1000,34 @@ type TrendReg
 
 var array<TrendReg> regAll = array.new<TrendReg>()
 
-// Grows the registry container up to _regIndex and returns the
-// (lines, currPrice, prevPrice, xPrice, isXing) array tuple for it.
-f_getTrendlineRegistry(int _regIndex) =>
+// Grows the registry container up to _regIndex and returns the registry
+// instance for index _regIndex (1-based). Also the single place that
+// initialises per-registry arrays, so callers never touch regAll directly.
+f_getTrendReg(int _regIndex) =>
     while array.size(regAll) < _regIndex
         array.push(regAll, TrendReg.new(array.new_line(), array.new_float(), array.new_float(), array.new_float(), array.new_bool(), color.white))
-    reg = array.get(regAll, _regIndex - 1)
+    array.get(regAll, _regIndex - 1)
+
+// Legacy tuple accessor kept for callers that unpack the tracking arrays.
+f_getTrendlineRegistry(int _regIndex) =>
+    reg = f_getTrendReg(_regIndex)
     [reg.lines, reg.curr, reg.prev, reg.xPrice, reg.xing]
 
 // Stores the colour used by a registry's lines (used for the intersection
 // boxes of registries beyond the six colour inputs).
 f_setTrendlineRegistryColour(int _regIndex, color _col) =>
-    f_getTrendlineRegistry(_regIndex)
-    reg = array.get(regAll, _regIndex - 1)
+    reg = f_getTrendReg(_regIndex)
     reg.col := _col
 
 f_registerTrendline(ln, int _regIndex) =>
-    [regLines, regCurr, regPrev, regXPrice, regXing] = f_getTrendlineRegistry(_regIndex)
-    array.push(regLines, ln)
-    array.push(regCurr,  line.get_price(ln, bar_index))
-    array.push(regPrev,  na)
-    array.push(regXPrice, na)
-    array.push(regXing,  false)
+    reg = f_getTrendReg(_regIndex)
+    array.push(reg.lines, ln)
+    array.push(reg.curr,  line.get_price(ln, bar_index))
+    array.push(reg.prev,  na)
+    array.push(reg.xPrice, na)
+    array.push(reg.xing,  false)
     f_trackLine(ln)
+
 
 // Call once per bar (per registry) AFTER any new lines were registered for that bar.
 // Updates every line's live current price and flags intra-registry intersections
@@ -1140,7 +1054,7 @@ f_updateTrendlineRegistry(int _regIndex) =>
                         diffPrev = pi_prev - pj_prev
                         diffCurr = pi_curr - pj_curr
                         if (diffPrev == 0) or (diffCurr == 0) or (diffPrev > 0 and diffCurr < 0) or (diffPrev < 0 and diffCurr > 0)
-                            crossPrice = diffCurr == 0 ? pi_curr : diffPrev == 0 ? pi_prev : pi_prev + (pi_curr - pi_prev) * (diffPrev / (diffPrev - diffCurr))
+                            crossPrice = f_segmentCrossPrice(pi_prev, pi_curr, pj_prev, pj_curr)
                             array.set(regXPrice, i, crossPrice)
                             array.set(regXPrice, j, crossPrice)
                             array.set(regXing, i, true)
@@ -1164,6 +1078,7 @@ f_registryHasIntersection(int _regIndex) =>
         for i = 0 to sz - 1
             if array.get(regXing, i)
                 hit := true
+                break
     hit
 
 //────────────────────────────────────────────
@@ -1187,6 +1102,7 @@ f_dojiIntersectsAnyTrendline(_level, tolPct, int _regIndex) =>
                     tolAbs = math.abs(price) * tolPct / 100.0
                     if _level >= (price - tolAbs) and _level <= (price + tolAbs)
                         hit := true
+                        break
             hit
 
 f_trendIntersectionRegEnabled(int _regIndex) =>
@@ -1217,18 +1133,7 @@ f_drawTrendlineIntersectionBoxAtPrice(float _intersectionPrice, color _col) =>
     isDojiTrendBox = filterDojiTrendlineIntersectionBox and (ocPctTrendBox < trendlineIntersectionDojiOCpct)
     didDrawTrendBox = false
     if drawTrendlineIntersectionRectangles and not isDojiTrendBox and not na(_intersectionPrice)
-        bodyTop = math.max(open, close)
-        bodyBot = math.min(open, close)
-        distHigh = math.abs(high - _intersectionPrice)
-        distLow = math.abs(low - _intersectionPrice)
-        distOpen = math.abs(open - _intersectionPrice)
-        distClose = math.abs(close - _intersectionPrice)
-        farthestWickIsHigh = distHigh >= distLow
-        closestWickIsHigh = distHigh <= distLow
-        farthestBody = distOpen >= distClose ? open : close
-        closestBody = distOpen <= distClose ? open : close
-        newTop = trendlineIntersectionRectangleOrigin == "Far Wick" ? math.max(farthestWickIsHigh ? high : low, farthestBody) : trendlineIntersectionRectangleOrigin == "Near Wick" ? math.max(closestWickIsHigh ? high : low, closestBody) : trendlineIntersectionRectangleOrigin == "High/Low" ? high : bodyTop
-        newBot = trendlineIntersectionRectangleOrigin == "Far Wick" ? math.min(farthestWickIsHigh ? high : low, farthestBody) : trendlineIntersectionRectangleOrigin == "Near Wick" ? math.min(closestWickIsHigh ? high : low, closestBody) : trendlineIntersectionRectangleOrigin == "High/Low" ? low : bodyBot
+        [newTop, newBot] = f_zoneBounds(_intersectionPrice, trendlineIntersectionRectangleOrigin)
         if drawTrendIntersectionRectanglesOverlapping
             // Overlap checking disabled: draw the rectangle unconditionally.
             // It is not registered in the trend-intersection overlap registry,
@@ -1237,7 +1142,7 @@ f_drawTrendlineIntersectionBoxAtPrice(float _intersectionPrice, color _col) =>
             f_trackOverlappingCrossZone(newTop, newBot, _col)
             didDrawTrendBox := true
         else
-            if not f_trendZoneOverlapsRegistry(newTop, newBot)
+            if not f_zoneBlocksDraw(trendIntersectionPool, newTop, newBot, 0.0, false)
                 f_trackTrendIntersectionZone(newTop, newBot, _col)
                 didDrawTrendBox := true
     didDrawTrendBox
@@ -1268,97 +1173,96 @@ f_drawAllTrendlineIntersectionBoxes() =>
 // lazily-created registry, so there is no hardcoded limit on the number of
 // pair/event combinations.
 f_pairLines(int _id, bool _event, float _low, float _high, float _mid, color _col) =>
+    rLow  = f_swedishRound(_low)
+    rHigh = f_swedishRound(_high)
+    rMid  = f_swedishRound(_mid)
     var int[]   firstBar   = array.new_int()
     var float[] firstLow   = array.new_float()
     var float[] firstHigh  = array.new_float()
     var float[] firstMid   = array.new_float()
-
     while array.size(firstBar) <= _id
         array.push(firstBar,   na)
         array.push(firstLow,   na)
         array.push(firstHigh,  na)
         array.push(firstMid,   na)
-
     fb  = array.get(firstBar,  _id)
     fl  = array.get(firstLow,  _id)
     fh  = array.get(firstHigh, _id)
     fm  = array.get(firstMid,  _id)
-
     regIndex = _id
-
     if _event
         if na(fb)
+            // First event: remember the anchor, draw on the next event.
             array.set(firstBar,  _id, bar_index)
-            array.set(firstLow,  _id, _low)
-            array.set(firstHigh, _id, _high)
-            array.set(firstMid,  _id, _mid)
+            array.set(firstLow,  _id, rLow)
+            array.set(firstHigh, _id, rHigh)
+            array.set(firstMid,  _id, rMid)
         else
+            // Second event: draw the connecting lines and reset the anchor.
             x1 = fb
             x2 = bar_index
             ext = emaTrendlineExtendRight ? extend.right : extend.both
-
-            lnLow  = line.new(x1, fl, x2, _low,  xloc=xloc.bar_index, width=1, color=_col, style=line.style_solid, extend=ext)
+            lnLow  = line.new(x1, fl, x2, rLow,  xloc=xloc.bar_index, width=1, color=_col, style=line.style_solid, extend=ext)
             f_registerTrendline(lnLow, regIndex)
-            lnHigh = line.new(x1, fh, x2, _high, xloc=xloc.bar_index, width=1, color=_col, style=line.style_solid, extend=ext)
+            lnHigh = line.new(x1, fh, x2, rHigh, xloc=xloc.bar_index, width=1, color=_col, style=line.style_solid, extend=ext)
             f_registerTrendline(lnHigh, regIndex)
-
-            if not na(fm) and not na(_mid)
-                lnMid = line.new(x1, fm, x2, _mid, xloc=xloc.bar_index, width=1, color=_col, style=line.style_solid, extend=ext)
+            if not na(fm) and not na(rMid)
+                lnMid = line.new(x1, fm, x2, rMid, xloc=xloc.bar_index, width=1, color=_col, style=line.style_solid, extend=ext)
                 f_registerTrendline(lnMid, regIndex)
-
             f_setTrendlineRegistryColour(regIndex, _col)
-
             array.set(firstBar,  _id, na)
             array.set(firstLow,  _id, na)
             array.set(firstHigh, _id, na)
             array.set(firstMid,  _id, na)
 
+// One row per f_pairLines call: registry id, trigger event, band prices,
+// optional mid price and line colour. Declared at global scope (Pine requires
+// UDT definitions outside of local blocks).
+type TrendPair
+    int   id
+    bool  event
+    float low
+    float high
+    float mid
+    color col
 
 
 if (drawEMAlines)
+    crossEvent1  = ta.cross(K1EMA, K3EMA)   and showEMAtrendK1K3
+    crossEvent2  = ta.cross(K2EMA, K3EMA)   and showEMAtrendK2K3
+    crossEvent4  = ta.cross(K11EMA, K22EMA) and showEMAtrendK11K22 // PERFECT
+    crossEvent5  = ta.cross(K22EMA, K33EMA) and showEMAtrendK22K33
+    crossEvent6  = ta.cross(K1EMA, K2EMA)   and showEMAtrendK1K2
+    crossEvent7  = (ta.cross(K33EMA, K3EMA)  or ta.cross(K33EMA, K3Upper)  or ta.cross(K33EMA, K3Lower))  and showEMAtrendK3K33
+    crossEvent8  = (ta.cross(K33EMA, K11EMA) or ta.cross(K33EMA, K11Upper) or ta.cross(K33EMA, K11Lower)) and showEMAtrendK11K33
+    crossEvent9  = (ta.cross(K33EMA, K2EMA)  or ta.cross(K33EMA, K2Upper)  or ta.cross(K33EMA, K2Lower))  and showEMAtrendK2K33
+    crossEvent10 = (ta.cross(K44EMA, K4EMA)  or ta.cross(K44EMA, K4Upper)  or ta.cross(K44EMA, K4Lower))  and showEMAtrendK4K44
+    crossEvent11 = ta.cross(K11EMA, K1EMA)  and showEMAtrendK1K11
+    crossEvent12 = ta.cross(K22EMA, K2EMA)  and showEMAtrendK2K22
+    crossEvent13 = ta.cross(K33EMA, K3EMA)  and showEMAtrendK3K33
+    crossEvent14 = ta.cross(K44EMA, K4EMA)  and showEMAtrendK4K44
+    crossEvent15 = ta.cross(K55EMA, K5EMA)  and showEMAtrendK5K55
+    crossEvent16 = ta.cross(K66EMA, K6EMA)  and showEMAtrendK6K66
 
-    crossEvent1 = (ta.cross(K1EMA, K3EMA)) and (showEMAtrendK1K3)
-    crossEvent2 = (ta.cross(K2EMA, K3EMA)) and (showEMAtrendK2K3)
-    crossEvent4 = (ta.cross(K11EMA, K22EMA)) and (showEMAtrendK11K22) // PERFECT
-    crossEvent5 = (ta.cross(K22EMA, K33EMA)) and (showEMAtrendK22K33)
-    crossEvent6 = (ta.cross(K1EMA, K2EMA)) and (showEMAtrendK1K2)
-    crossEvent7 = (ta.cross(K33EMA, K3EMA) or ta.cross(K33EMA, K3Upper) or ta.cross(K33EMA, K3Lower))  and (showEMAtrendK3K33)
-    crossEvent8 = (ta.cross(K33EMA, K11EMA) or ta.cross(K33EMA, K11Upper) or ta.cross(K33EMA, K11Lower)) and (showEMAtrendK11K33)
-    crossEvent9 = (ta.cross(K33EMA, K2EMA) or ta.cross(K33EMA, K2Upper) or ta.cross(K33EMA, K2Lower)) and (showEMAtrendK2K33)
-    crossEvent10 = (ta.cross(K44EMA, K4EMA) or ta.cross(K44EMA, K4Upper) or ta.cross(K44EMA, K4Lower)) and (showEMAtrendK4K44)
-
-    crossEvent11 = (ta.cross(K11EMA, K1EMA)) and (showEMAtrendK1K11)
-    crossEvent12 = (ta.cross(K22EMA, K2EMA)) and (showEMAtrendK2K22)
-    crossEvent13 = (ta.cross(K33EMA, K3EMA)) and (showEMAtrendK3K33)
-    crossEvent14 = (ta.cross(K44EMA, K4EMA)) and (showEMAtrendK4K44)
-    crossEvent15 = (ta.cross(K55EMA, K5EMA)) and (showEMAtrendK5K55)
-    crossEvent16 = (ta.cross(K66EMA, K6EMA)) and (showEMAtrendK6K66)
-
-
-    //TODO: Jason:modify function to allow for 4x band inputs (uppers and lowers, two pairs)
-    f_pairLines(7, crossEvent6, K2Lower, K2Upper, na, ema1colour)   // K1–K2
-    f_pairLines(8, crossEvent1, K11Lower, K11Upper, na, ema3colour) // K1–K3
-    f_pairLines(9, crossEvent2, K11Lower, K11Upper, na, ema3colour) // K2–K3
-
-    f_pairLines(1, crossEvent11, K11Lower, K11Upper, na, ema1colour)  // K1–K11
-    f_pairLines(2, crossEvent12, K22Lower, K22Upper, na, ema2colour)  // K2–K22
-    f_pairLines(3, crossEvent13, K33Lower, K33Upper, na, ema3colour)  // K3–K33
-    f_pairLines(4, crossEvent14, K44Lower, K44Upper, na, ema4colour)  // K4–K44
-    f_pairLines(5, crossEvent15, K55Lower, K55Upper, na, ema5colour)  // K5–K55
-    f_pairLines(6, crossEvent16, K66Lower, K66Upper, na, ema3colour)  // K6–K66
-
-    f_pairLines(7, crossEvent4, K11Lower, K22Upper, na, ema1colour)  // K11–K22
-    f_pairLines(8, crossEvent4, K11Upper, K22Lower, na, ema1colour)  // K11–K22
-
-    f_pairLines(9,  crossEvent5, K22Lower, K33Upper, na, ema3colour)  // K22–K33
-    f_pairLines(10, crossEvent5, K22Upper, K33Lower, na, ema3colour)  // K22–K22
-
+    trendlinePairs = array.new<TrendPair>()
+    array.push(trendlinePairs, TrendPair.new(7,  crossEvent6,  K2Lower,  K2Upper,  na, ema1colour))   // K1–K2
+    array.push(trendlinePairs, TrendPair.new(8,  crossEvent1,  K11Lower, K11Upper, na, ema3colour))   // K1–K3
+    array.push(trendlinePairs, TrendPair.new(9,  crossEvent2,  K11Lower, K11Upper, na, ema3colour))   // K2–K3
+    array.push(trendlinePairs, TrendPair.new(1,  crossEvent11, K11Lower, K11Upper, na, ema1colour))   // K1–K11
+    array.push(trendlinePairs, TrendPair.new(2,  crossEvent12, K22Lower, K22Upper, na, ema2colour))   // K2–K22
+    array.push(trendlinePairs, TrendPair.new(3,  crossEvent13, K33Lower, K33Upper, na, ema3colour))   // K3–K33
+    array.push(trendlinePairs, TrendPair.new(4,  crossEvent14, K44Lower, K44Upper, na, ema4colour))   // K4–K44
+    array.push(trendlinePairs, TrendPair.new(5,  crossEvent15, K55Lower, K55Upper, na, ema5colour))   // K5–K55
+    array.push(trendlinePairs, TrendPair.new(6,  crossEvent16, K66Lower, K66Upper, na, ema3colour))   // K6–K66
+    array.push(trendlinePairs, TrendPair.new(7,  crossEvent4,  K11Lower, K22Upper, na, ema1colour))   // K11–K22
+    array.push(trendlinePairs, TrendPair.new(8,  crossEvent4,  K11Upper, K22Lower, na, ema1colour))   // K11–K22
+    array.push(trendlinePairs, TrendPair.new(9,  crossEvent5,  K22Lower, K33Upper, na, ema3colour))   // K22–K33
+    array.push(trendlinePairs, TrendPair.new(10, crossEvent5,  K22Upper, K33Lower, na, ema3colour))   // K22–K33
+    for p in trendlinePairs
+        f_pairLines(p.id, p.event, p.low, p.high, p.mid, p.col)
 
     f_updateAllTrendlineRegistries()
     f_drawAllTrendlineIntersectionBoxes()
-
-
-
 
 //f_pairLines(7, crossK2topK1top, K2Upper, K2Upper, na, rangeboundcolour)
 //f_pairLines(8, crossK2topK1top, K1EMA, K1EMA, na, rangeboundcolour)
@@ -1369,12 +1273,15 @@ if (crossK2topK1top) and (drawSRred) // (canPlotK2topK1top)
     if not f_drTooClose(K2Upper, srred_prices, drawSRredDedup) and
        not f_drTooClose(K1EMA,   srred_prices, drawSRredDedup) and
        not f_drTooClose(K2EMA,   srred_prices, drawSRredDedup)
-        array.push(srred_prices, K2Upper)
-        array.push(srred_prices, K1EMA)
-        array.push(srred_prices, K2EMA)
-        f_trackLine(line.new(bar_index, K2Upper, bar_index + 50, K2Upper, extend=extend.right, color=rangeboundcolour, style=line.style_solid, width=2))
-        f_trackLine(line.new(bar_index, K1EMA,   bar_index + 50, K1EMA,   extend=extend.right, color=rangeboundcolour, style=line.style_solid, width=2))
-        f_trackLine(line.new(bar_index, K2EMA,   bar_index + 50, K2EMA,   extend=extend.right, color=rangeboundcolour, style=line.style_solid, width=2))
+        srK2Up = f_swedishRound(K2Upper)
+        srK1   = f_swedishRound(K1EMA)
+        srK2   = f_swedishRound(K2EMA)
+        array.push(srred_prices, srK2Up)
+        array.push(srred_prices, srK1)
+        array.push(srred_prices, srK2)
+        f_trackLine(line.new(bar_index, srK2Up, bar_index + 50, srK2Up, extend=extend.right, color=rangeboundcolour, style=line.style_solid, width=2))
+        f_trackLine(line.new(bar_index, srK1,   bar_index + 50, srK1,   extend=extend.right, color=rangeboundcolour, style=line.style_solid, width=2))
+        f_trackLine(line.new(bar_index, srK2,   bar_index + 50, srK2,   extend=extend.right, color=rangeboundcolour, style=line.style_solid, width=2))
         lastK2topK1top := bar_index
 
 //if (crossK2topK1low) and (not crossEMAK1K2)
@@ -1453,6 +1360,7 @@ f_hitsAnyBand(_price, _bandsArray) =>
         band = array.get(_bandsArray, i)
         if ta.cross(_price, band) or (_price == band)
             hit := true
+            break
     hit
 
 //hitsBands1 = f_hitsAnyBand(dojiLevel1, allBands)
@@ -1566,6 +1474,8 @@ alertcondition(alertPullbackBottom, title = "Pullback Warning (BUY)", message = 
 f_pullbackSignals(_topOrder, _botOrder, _active, _tag, _showShifties) =>
     var bool inWarningSeries  = false
     var bool inShiftiesSeries = false
+    var float shiftHi = na
+    var float shiftLo = na
     firedTop    = false
     firedBottom = false
     if _active
@@ -1590,6 +1500,8 @@ f_pullbackSignals(_topOrder, _botOrder, _active, _tag, _showShifties) =>
                     if _showShifties
                         f_trackLabel(label.new(bar_index, close, "Shift " + _tag, xloc=xloc.bar_index, yloc=yloc.belowbar, color=color.rgb(255,100,0), textcolor=color.rgb(0, 0, 0), style=label.style_label_up, size=size.normal))
                     inShiftiesSeries := true
+                    shiftHi := na
+                    shiftLo := na
                 firedTop    := true
                 firedBottom := true
                 alert("PULLBACK_WARNING " + _tag, alert.freq_all)
@@ -1598,6 +1510,25 @@ f_pullbackSignals(_topOrder, _botOrder, _active, _tag, _showShifties) =>
             inWarningSeries := false
         if not (_topOrder or _botOrder) and inShiftiesSeries
             inShiftiesSeries := false
+            // First non-Shifties candle: draw high/low lines for the completed series.
+            if drawShiftiesHighLow
+                if not na(shiftHi) and not na(shiftLo)
+                    rShiftHi = f_swedishRound(shiftHi)
+                    rShiftLo = f_swedishRound(shiftLo)
+                    f_trackLine(line.new(bar_index, rShiftHi, bar_index + 1, rShiftHi, xloc=xloc.bar_index, extend=extend.right, color=drawShiftiesHighLowColor, style=line.style_solid, width=2))
+                    f_trackLine(line.new(bar_index, rShiftLo, bar_index + 1, rShiftLo, xloc=xloc.bar_index, extend=extend.right, color=drawShiftiesHighLowColor, style=line.style_solid, width=2))
+            shiftHi := na
+            shiftLo := na
+    // Accumulate the high/low of every chart bar while the Shifties series is active
+    // (runs on all bars, not just the first bar of each HTF candle, so intermediate
+    // bars between HTF candles are included). The exit bar above has already cleared
+    // the state, so the first non-Shifties candle is never included.
+    if inShiftiesSeries
+        useWicksHiLo = shiftiesHighLowSource == "Wicks"
+        barHi = useWicksHiLo ? high : math.max(open, close)
+        barLo = useWicksHiLo ? low  : math.min(open, close)
+        shiftHi := na(shiftHi) ? barHi : math.max(shiftHi, barHi)
+        shiftLo := na(shiftLo) ? barLo : math.min(shiftLo, barLo)
     [firedTop, firedBottom, inShiftiesSeries]
 
 // TF1 — HTF-secure: evaluate only when a new selectedperiod1 candle opens,
@@ -1635,8 +1566,8 @@ barcolor((inShifties1 and showShiftTF1) or (inShifties2 and showShiftTF2) ? draw
 imbalanceHigh = math.max(gapOpen, gapClose)
 imbalanceLow  = math.min(gapOpen, gapClose)
 
-upperBound = math.max(K1Upper, K2Upper)
-lowerBound = math.min(K1Lower, K2Lower)
+upperBound = f_swedishRound(math.max(K1Upper, K2Upper))
+lowerBound = f_swedishRound(math.min(K1Lower, K2Lower))
 
 imbalanceUp   = imbalanceHigh > upperBound
 imbalanceDown = imbalanceLow  < lowerBound
@@ -1654,7 +1585,7 @@ nearestEMAText = distToK1 < distToK2 ? "K1EMA" : "K2EMA"
 if (isFirstImbalance and drawImbalance1) and not ((topSideOrder and K4Upper < K1Upper) or (bottomSideOrder and K4Lower > K1Lower))
     dateLabel := label.new(bar_index, nearestEMA, str.tostring(jasonDateTime) + ": (WEAK) " + f_formatCurrency(nearestEMA), xloc=xloc.bar_index, yloc=yloc.price, style=label.style_label_right, textcolor=#ffffff, color=#8b02e6, size=size.normal, text_formatting=text.format_bold)
     f_trackLabel(dateLabel)
-    f_trackLine(line.new(bar_index, close,     bar_index,   nearestEMA, xloc=xloc.bar_index, width=1, color=orderblockcolour2, style=line.style_solid))
+    f_trackLine(line.new(bar_index, f_swedishRound(close), bar_index, nearestEMA, xloc=xloc.bar_index, width=1, color=orderblockcolour2, style=line.style_solid))
     emaLine = line.new(bar_index,  nearestEMA,  bar_index+1, nearestEMA, xloc=xloc.bar_index, width=1, color=orderblockcolour2, style=line.style_solid)
     line.set_extend(emaLine, extend.right)
     f_trackLine(emaLine)
@@ -1662,7 +1593,7 @@ if (isFirstImbalance and drawImbalance1) and not ((topSideOrder and K4Upper < K1
 if (isFirstImbalance and drawImbalance2) and ((topSideOrder and K4Upper < K1Upper) or (bottomSideOrder and K4Lower > K1Lower))
     dateLabel := label.new(bar_index, nearestEMA, str.tostring(jasonDateTime) + ": (STRONG) " + f_formatCurrency(nearestEMA), xloc=xloc.bar_index, yloc=yloc.price, style=label.style_label_right, textcolor=#ffffff, color=#8b02e6, size=size.normal, text_formatting=text.format_bold)
     f_trackLabel(dateLabel)
-    f_trackLine(line.new(bar_index, close,     bar_index,   nearestEMA, xloc=xloc.bar_index, width=3, color=orderblockcolour2, style=line.style_solid))
+    f_trackLine(line.new(bar_index, f_swedishRound(close), bar_index, nearestEMA, xloc=xloc.bar_index, width=3, color=orderblockcolour2, style=line.style_solid))
     emaLine = line.new(bar_index,  nearestEMA,  bar_index+1, nearestEMA, xloc=xloc.bar_index, width=3, color=orderblockcolour2, style=line.style_solid)
     line.set_extend(emaLine, extend.right)
     f_trackLine(emaLine)
@@ -1702,13 +1633,18 @@ f_aboveBelowAllBands(_open, _close, _bands, _col, _tag) =>
             aboveAll := false
         if bodyLow >= b
             belowAll := false
+        // Both flags can only go false -> nothing left to decide.
+        if not aboveAll and not belowAll
+            break
 
     // Draw line when condition satisfied
     if aboveAll
-        f_trackLine(line.new(bar_index, bodyHigh, bar_index + 1, bodyHigh, xloc=xloc.bar_index, extend=extend.right, color=_col, style=line.style_solid, width=2))
+        rBodyHigh = f_swedishRound(bodyHigh)
+        f_trackLine(line.new(bar_index, rBodyHigh, bar_index + 1, rBodyHigh, xloc=xloc.bar_index, extend=extend.right, color=_col, style=line.style_solid, width=2))
 
     if belowAll
-        f_trackLine(line.new(bar_index, bodyLow, bar_index + 1, bodyLow, xloc=xloc.bar_index, extend=extend.right, color=_col, style=line.style_solid, width=2))
+        rBodyLow = f_swedishRound(bodyLow)
+        f_trackLine(line.new(bar_index, rBodyLow, bar_index + 1, rBodyLow, xloc=xloc.bar_index, extend=extend.right, color=_col, style=line.style_solid, width=2))
 
     // Return both conditions
     [aboveAll, belowAll]
@@ -1825,10 +1761,11 @@ expand1     = int(localBarMs1 * 1.5)      // force to int
 // DOJI BODY BOXES (open→close, extending 25 years right)
 //─────────────────────────────────────────────
 dojiBox_futureMs = 788922000000  // ~25 years in milliseconds
-dojiBox_top      = math.max(dojiTF1_Open, dojiTF1_Close)
-dojiBox_bot      = math.min(dojiTF1_Open, dojiTF1_Close)
+dojiBox_top      = f_swedishRound(math.max(dojiTF1_Open, dojiTF1_Close))
+dojiBox_bot      = f_swedishRound(math.min(dojiTF1_Open, dojiTF1_Close))
+const int MAX_DOJI_BOXES = 480  // safety margin below TV limit
 
-var int[]   dojiBox_drawnTimes = array.new_int()
+// Per-set same-price registry (kept for parity with the original draw path).
 var float[] dojiBoxTops1 = array.new_float()
 var float[] dojiBoxBots1 = array.new_float()
 var float[] dojiBoxTops2 = array.new_float()
@@ -1841,22 +1778,23 @@ var float[] dojiBoxTops5 = array.new_float()
 var float[] dojiBoxBots5 = array.new_float()
 var float[] dojiBoxTops6 = array.new_float()
 var float[] dojiBoxBots6 = array.new_float()
+
+// Global doji-box registry (all sets share time + price-overlap checks).
+var int[]   dojiBox_drawnTimes = array.new_int()
 var float[] allDojiBoxTops = array.new_float()
 var float[] allDojiBoxBots = array.new_float()
 var box[]   dojiBoxRegistry = array.new_box()
 var float[] dojiBoxRegistryTops = array.new_float()
 var float[] dojiBoxRegistryBots = array.new_float()
-const int MAX_DOJI_BOXES = 480  // safety margin below TV limit
 
 f_removeFirstDojiPrice(_top, _bot, _tops, _bots) =>
     sz = array.size(_tops)
-    removed = false
     if sz > 0
         for i = 0 to sz - 1
-            if not removed and array.get(_tops, i) == _top and array.get(_bots, i) == _bot
+            if array.get(_tops, i) == _top and array.get(_bots, i) == _bot
                 array.remove(_tops, i)
                 array.remove(_bots, i)
-                removed := true
+                break
 
 f_trackDojiBox(_bx, _top, _bot) =>
     array.push(dojiBoxRegistry, _bx)
@@ -1884,6 +1822,7 @@ f_dojiTimeDrawn(_t) =>
         for i = 0 to sz - 1
             if array.get(dojiBox_drawnTimes, i) == _t
                 hit := true
+                break
     hit
 
 f_dojiPriceOverlaps(_top, _bot, _setTops, _setBots) =>
@@ -1893,6 +1832,7 @@ f_dojiPriceOverlaps(_top, _bot, _setTops, _setBots) =>
         for i = 0 to sz - 1
             if _top >= array.get(_setBots, i) and _bot <= array.get(_setTops, i)
                 hit := true
+                break
     hit
 
 f_drawDojiBox(_top, _bot, _col, _setTops, _setBots) =>
@@ -1906,18 +1846,26 @@ f_drawDojiBox(_top, _bot, _col, _setTops, _setBots) =>
         dojiBox = box.new(dojiTF1_Time, _top, dojiTF1_Time + dojiBox_futureMs, _bot, xloc=xloc.bar_time, bgcolor=color.new(_col, dojiBoxOpacity), border_color=_col)
         f_trackDojiBox(dojiBox, _top, _bot)
 
-if foundDoji1 and newP1
-    f_drawDojiBox(dojiBox_top, dojiBox_bot, showDoji1color, dojiBoxTops1, dojiBoxBots1)
-if foundDoji2 and newP1
-    f_drawDojiBox(dojiBox_top, dojiBox_bot, showDoji2color, dojiBoxTops2, dojiBoxBots2)
-if foundDoji3 and newP1
-    f_drawDojiBox(dojiBox_top, dojiBox_bot, showDoji3color, dojiBoxTops3, dojiBoxBots3)
-if foundDoji4 and newP1
-    f_drawDojiBox(dojiBox_top, dojiBox_bot, showDoji4color, dojiBoxTops4, dojiBoxBots4)
-if foundDoji5 and newP1
-    f_drawDojiBox(dojiBox_top, dojiBox_bot, showDoji5color, dojiBoxTops5, dojiBoxBots5)
-if foundDoji6 and newP1
-    f_drawDojiBox(dojiBox_top, dojiBox_bot, showDoji6color, dojiBoxTops6, dojiBoxBots6)
+// One row per doji box set: found signal, box colour and the per-set
+// same-price registries. Declared at global scope (Pine UDT restriction).
+type DojiBoxSet
+    bool    active
+    color   col
+    float[] tops
+    float[] bots
+
+// Doji box set table (order = showDoji1..showDoji6).
+dojiBoxSets = array.new<DojiBoxSet>()
+array.push(dojiBoxSets, DojiBoxSet.new(foundDoji1, showDoji1color, dojiBoxTops1, dojiBoxBots1))
+array.push(dojiBoxSets, DojiBoxSet.new(foundDoji2, showDoji2color, dojiBoxTops2, dojiBoxBots2))
+array.push(dojiBoxSets, DojiBoxSet.new(foundDoji3, showDoji3color, dojiBoxTops3, dojiBoxBots3))
+array.push(dojiBoxSets, DojiBoxSet.new(foundDoji4, showDoji4color, dojiBoxTops4, dojiBoxBots4))
+array.push(dojiBoxSets, DojiBoxSet.new(foundDoji5, showDoji5color, dojiBoxTops5, dojiBoxBots5))
+array.push(dojiBoxSets, DojiBoxSet.new(foundDoji6, showDoji6color, dojiBoxTops6, dojiBoxBots6))
+if newP1
+    for s in dojiBoxSets
+        if s.active
+            f_drawDojiBox(dojiBox_top, dojiBox_bot, s.col, s.tops, s.bots)
 
 
 //─────────────────────────────────────────────
@@ -2002,7 +1950,7 @@ var float[] dr_w_prices = array.new_float()
 // Daily doji rays — DAILY
 if showDojiRaysD and dr_newD
     if f_drIsDoji(dr_d_O, dr_d_H, dr_d_L, dr_d_C, dojiRayOCpctD, dojiRayWickMinD)
-        dr_mid = (dr_d_O + dr_d_C) / 2.0
+        dr_mid = f_swedishRound((dr_d_O + dr_d_C) / 2.0)
         if not f_drTooClose(dr_mid, dr_d_prices, dojiRayDedup)
             array.push(dr_d_prices, dr_mid)
             f_trackLine(line.new(bar_index, dr_mid, bar_index + 1, dr_mid, xloc=xloc.bar_index, extend=extend.right, color=dojiRaysDaily, style=line.style_solid, width=1))
@@ -2010,7 +1958,7 @@ if showDojiRaysD and dr_newD
 // Weekly doji rays — WEEKLY
 if showDojiRaysW and dr_newW
     if f_drIsDoji(dr_w_O, dr_w_H, dr_w_L, dr_w_C, dojiRayOCpctW, dojiRayWickMinW)
-        dr_mid = (dr_w_O + dr_w_C) / 2.0
+        dr_mid = f_swedishRound((dr_w_O + dr_w_C) / 2.0)
         if not f_drTooClose(dr_mid, dr_w_prices, dojiRayDedup)
             array.push(dr_w_prices, dr_mid)
             f_trackLine(line.new(bar_index, dr_mid, bar_index + 1, dr_mid, xloc=xloc.bar_index, extend=extend.right, color=dojiRaysWeekly, style=line.style_solid, width=1))
